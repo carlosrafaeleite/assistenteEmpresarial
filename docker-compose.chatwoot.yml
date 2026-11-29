@@ -1,0 +1,132 @@
+# ==============================================================================
+# Chatwoot Local (Desenvolvimento) — Assistente Empresarial / AiFast
+#
+# Subir:
+#   docker compose -f docker-compose.chatwoot.yml up -d
+#
+# Parar:
+#   docker compose -f docker-compose.chatwoot.yml down
+#
+# Logs:
+#   docker compose -f docker-compose.chatwoot.yml logs -f chatwoot-rails chatwoot-sidekiq
+#
+# Acesso:
+#   http://localhost:3000
+#
+# Webhook do Chatwoot (Docker) -> Backend Spring Boot rodando na máquina host:
+#   http://host.docker.internal:8080/api/webhooks/chatwoot/<empresaSlug>?token=<secret>
+# ==============================================================================
+
+name: aifast-chatwoot
+
+x-chatwoot-env: &chatwoot-env
+  RAILS_ENV: production
+  NODE_ENV: production
+  INSTALLATION_ENV: docker
+  FRONTEND_URL: ${CHATWOOT_FRONTEND_URL:-http://localhost:3000}
+  SECRET_KEY_BASE: ${CHATWOOT_SECRET_KEY_BASE:-aifast_local_dev_chatwoot_secret_key_base_0123456789abcdef0123456789abcdef}
+  POSTGRES_HOST: chatwoot-postgres
+  POSTGRES_PORT: "5432"
+  POSTGRES_DATABASE: chatwoot_production
+  POSTGRES_USERNAME: chatwoot
+  POSTGRES_PASSWORD: ${CHATWOOT_POSTGRES_PASSWORD:-chatwoot_local_dev}
+  REDIS_URL: redis://chatwoot-redis:6379
+  ENABLE_ACCOUNT_SIGNUP: "true"
+  DEFAULT_LOCALE: pt_BR
+  ACTIVE_STORAGE_SERVICE: local
+  RAILS_LOG_TO_STDOUT: "true"
+  LOG_LEVEL: info
+  FORCE_SSL: "false"
+
+services:
+  chatwoot-postgres:
+    image: pgvector/pgvector:pg16
+    container_name: aifast-chatwoot-postgres
+    environment:
+      POSTGRES_DB: chatwoot_production
+      POSTGRES_USER: chatwoot
+      POSTGRES_PASSWORD: ${CHATWOOT_POSTGRES_PASSWORD:-chatwoot_local_dev}
+    volumes:
+      - aifast_chatwoot_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chatwoot -d chatwoot_production"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+
+  chatwoot-redis:
+    image: redis:6
+    container_name: aifast-chatwoot-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - aifast_chatwoot_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+
+  chatwoot-prepare:
+    image: chatwoot/chatwoot:latest
+    container_name: aifast-chatwoot-prepare
+    depends_on:
+      chatwoot-postgres:
+        condition: service_healthy
+      chatwoot-redis:
+        condition: service_healthy
+    environment:
+      <<: *chatwoot-env
+    command: ["bundle", "exec", "rails", "db:chatwoot_prepare"]
+    volumes:
+      - aifast_chatwoot_storage:/app/storage
+    restart: "no"
+
+  chatwoot-rails:
+    image: chatwoot/chatwoot:latest
+    container_name: aifast-chatwoot-web
+    depends_on:
+      chatwoot-postgres:
+        condition: service_healthy
+      chatwoot-redis:
+        condition: service_healthy
+      chatwoot-prepare:
+        condition: service_completed_successfully
+    ports:
+      - "${CHATWOOT_PORT:-3000}:3000"
+    environment:
+      <<: *chatwoot-env
+    command: ["sh", "-c", "rm -f /app/tmp/pids/server.pid && exec bundle exec rails s -p 3000 -b 0.0.0.0"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - aifast_chatwoot_storage:/app/storage
+    restart: unless-stopped
+
+  chatwoot-sidekiq:
+    image: chatwoot/chatwoot:latest
+    container_name: aifast-chatwoot-worker
+    depends_on:
+      chatwoot-postgres:
+        condition: service_healthy
+      chatwoot-redis:
+        condition: service_healthy
+      chatwoot-prepare:
+        condition: service_completed_successfully
+    environment:
+      <<: *chatwoot-env
+    command: ["bundle", "exec", "sidekiq", "-C", "config/sidekiq.yml"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - aifast_chatwoot_storage:/app/storage
+    restart: unless-stopped
+
+volumes:
+  aifast_chatwoot_pg_data:
+    name: aifast_chatwoot_pg_data
+  aifast_chatwoot_redis_data:
+    name: aifast_chatwoot_redis_data
+  aifast_chatwoot_storage:
+    name: aifast_chatwoot_storage
