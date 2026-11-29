@@ -8,9 +8,11 @@ import com.assistente.empresarial.exception.ResourceNotFoundException;
 import com.assistente.empresarial.model.Assistente;
 import com.assistente.empresarial.model.Documento;
 import com.assistente.empresarial.model.Empresa;
+import com.assistente.empresarial.repository.AgendamentoRepository;
 import com.assistente.empresarial.repository.AssistenteRepository;
 import com.assistente.empresarial.repository.DocumentoRepository;
 import com.assistente.empresarial.repository.EmpresaRepository;
+import com.assistente.empresarial.repository.ProfissionalAgendaRepository;
 import com.assistente.empresarial.security.TenantContext;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.store.embedding.EmbeddingStore;
@@ -18,8 +20,10 @@ import dev.langchain4j.store.embedding.filter.MetadataFilterBuilder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.modelmapper.ModelMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -39,13 +43,26 @@ public class AssistenteService {
     private final FileStorageService fileStorageService;
     private final EmbeddingStore<TextSegment> embeddingStore;
     private final PasswordEncoder passwordEncoder;
+    private final ProfissionalAgendaRepository profissionalAgendaRepository;
+    private final AgendamentoRepository agendamentoRepository;
+    private final GoogleCalendarService googleCalendarService;
+    private final WhatsAppTransbordoService whatsAppTransbordoService;
+    private final TelegramNotificationService telegramNotificationService;
+    private final ChatwootIntegrationService chatwootIntegrationService;
 
+    @Autowired
     public AssistenteService(AssistenteRepository assistenteRepository,
                              EmpresaRepository empresaRepository,
                              ModelMapper modelMapper, DocumentoRepository documentoRepository,
                              FileStorageService fileStorageService,
                              EmbeddingStore<TextSegment> embeddingStore,
-                             PasswordEncoder passwordEncoder) {
+                             PasswordEncoder passwordEncoder,
+                             ProfissionalAgendaRepository profissionalAgendaRepository,
+                             AgendamentoRepository agendamentoRepository,
+                             GoogleCalendarService googleCalendarService,
+                             @Autowired(required = false) WhatsAppTransbordoService whatsAppTransbordoService,
+                             @Autowired(required = false) TelegramNotificationService telegramNotificationService,
+                             @Autowired(required = false) ChatwootIntegrationService chatwootIntegrationService) {
         this.assistenteRepository = assistenteRepository;
         this.empresaRepository = empresaRepository;
         this.modelMapper = modelMapper;
@@ -53,6 +70,27 @@ public class AssistenteService {
         this.fileStorageService = fileStorageService;
         this.embeddingStore = embeddingStore;
         this.passwordEncoder = passwordEncoder;
+        this.profissionalAgendaRepository = profissionalAgendaRepository;
+        this.agendamentoRepository = agendamentoRepository;
+        this.googleCalendarService = googleCalendarService;
+        this.whatsAppTransbordoService = whatsAppTransbordoService != null ? whatsAppTransbordoService : new WhatsAppTransbordoService();
+        this.telegramNotificationService = telegramNotificationService != null ? telegramNotificationService : new TelegramNotificationService();
+        this.chatwootIntegrationService = chatwootIntegrationService != null ? chatwootIntegrationService : new ChatwootIntegrationService();
+    }
+
+    public AssistenteService(AssistenteRepository assistenteRepository,
+                             EmpresaRepository empresaRepository,
+                             ModelMapper modelMapper, DocumentoRepository documentoRepository,
+                             FileStorageService fileStorageService,
+                             EmbeddingStore<TextSegment> embeddingStore,
+                             PasswordEncoder passwordEncoder,
+                             ProfissionalAgendaRepository profissionalAgendaRepository,
+                             AgendamentoRepository agendamentoRepository,
+                             GoogleCalendarService googleCalendarService) {
+        this(assistenteRepository, empresaRepository, modelMapper, documentoRepository,
+                fileStorageService, embeddingStore, passwordEncoder,
+                profissionalAgendaRepository, agendamentoRepository, googleCalendarService,
+                null, null, null);
     }
 
     public AssistenteResponseDTO criar(AssistenteRequestDTO request) {
@@ -139,6 +177,10 @@ public class AssistenteService {
         if (request.getMensagemBoasVindas() != null) assistente.setMensagemBoasVindas(request.getMensagemBoasVindas());
         if (request.getTomVoz() != null) assistente.setTomVoz(request.getTomVoz());
         if (request.getModoIdentificacao() != null) assistente.setModoIdentificacao(request.getModoIdentificacao());
+        if (request.getAgendaAtiva() != null) assistente.setAgendaAtiva(request.getAgendaAtiva());
+        if (request.getFusoHorario() != null && !request.getFusoHorario().isBlank()) {
+            assistente.setFusoHorario(request.getFusoHorario());
+        }
 
         assistente.setAtivo(request.isAtivo());
         assistente.setUpdatedAt(LocalDateTime.now());
@@ -165,13 +207,238 @@ public class AssistenteService {
         return toDTO(assistenteRepository.save(assistente));
     }
 
+    public AssistenteResponseDTO atualizarConfigAgenda(UUID id, Boolean agendaAtiva, String fusoHorario) {
+        Assistente assistente = buscarEntidadeSegura(id);
+        if (agendaAtiva != null) {
+            assistente.setAgendaAtiva(agendaAtiva);
+        }
+        if (fusoHorario != null && !fusoHorario.isBlank()) {
+            // Valida o ZoneId informado
+            assistente.setFusoHorario(googleCalendarService.resolverZoneId(fusoHorario).getId());
+        }
+        assistente.setUpdatedAt(LocalDateTime.now());
+        return toDTO(assistenteRepository.save(assistente));
+    }
+
+    public AssistenteResponseDTO desconectarGoogleAgenda(UUID id) {
+        Assistente assistente = buscarEntidadeSegura(id);
+        Assistente atualizado = googleCalendarService.desconectarGoogle(assistente);
+        return toDTO(atualizado);
+    }
+
+    public Assistente buscarEntidadePorIdSeguro(UUID id) {
+        return buscarEntidadeSegura(id);
+    }
+
+    // =========================================================================
+    // Canais & Transbordo Individuais por Assistente (Prevalecem sobre a Empresa)
+    // =========================================================================
+
+    @Transactional
+    public AssistenteResponseDTO atualizarConfiguracaoWhatsapp(UUID id,
+                                                               String whatsappTransbordo,
+                                                               Boolean ativo,
+                                                               boolean limparNumero) {
+        Assistente assistente = buscarEntidadeSegura(id);
+
+        if (limparNumero) {
+            assistente.setWhatsappTransbordo(null);
+            assistente.setWhatsappAtivo(false);
+            assistente.setUpdatedAt(LocalDateTime.now());
+            return toDTO(assistenteRepository.save(assistente));
+        }
+
+        if (whatsappTransbordo != null) {
+            String limpo = whatsappTransbordo.trim();
+            assistente.setWhatsappTransbordo(limpo.isEmpty()
+                    ? null
+                    : whatsAppTransbordoService.normalizarEValidarNumero(limpo));
+        }
+
+        if (ativo != null) {
+            if (Boolean.TRUE.equals(ativo) && !assistente.hasWhatsappConfigurado()) {
+                throw new BusinessException("Cadastre um número de WhatsApp antes de ativar o transbordo individual deste assistente.");
+            }
+            assistente.setWhatsappAtivo(ativo);
+        } else if (!assistente.hasWhatsappConfigurado()) {
+            assistente.setWhatsappAtivo(false);
+        }
+
+        assistente.setUpdatedAt(LocalDateTime.now());
+        return toDTO(assistenteRepository.save(assistente));
+    }
+
+    @Transactional
+    public AssistenteResponseDTO atualizarConfiguracaoTelegram(UUID id,
+                                                               String botToken,
+                                                               String chatId,
+                                                               Boolean ativo,
+                                                               boolean limparCredenciais) {
+        Assistente assistente = buscarEntidadeSegura(id);
+
+        if (limparCredenciais) {
+            assistente.setTelegramBotToken(null);
+            assistente.setTelegramChatId(null);
+            assistente.setTelegramAtivo(false);
+            assistente.setUpdatedAt(LocalDateTime.now());
+            return toDTO(assistenteRepository.save(assistente));
+        }
+
+        if (botToken != null) {
+            String limpo = botToken.trim();
+            if (!limpo.isEmpty()) {
+                assistente.setTelegramBotToken(telegramNotificationService.validarBotToken(limpo));
+            }
+        }
+
+        if (chatId != null) {
+            String limpo = chatId.trim();
+            assistente.setTelegramChatId(limpo.isEmpty() ? null : telegramNotificationService.validarChatId(limpo));
+        }
+
+        if (ativo != null) {
+            if (Boolean.TRUE.equals(ativo) && !assistente.hasTelegramConfigurado()) {
+                throw new BusinessException("Configure o Bot Token e o Chat ID antes de ativar os alertas no Telegram deste assistente.");
+            }
+            assistente.setTelegramAtivo(ativo);
+        } else if (!assistente.hasTelegramConfigurado()) {
+            assistente.setTelegramAtivo(false);
+        }
+
+        assistente.setUpdatedAt(LocalDateTime.now());
+        return toDTO(assistenteRepository.save(assistente));
+    }
+
+    public TelegramNotificationService.TelegramDeliveryResult testarTelegram(UUID id, String botTokenOpcional, String chatIdOpcional) {
+        Assistente assistente = buscarEntidadeSegura(id);
+        String tokenAlvo = (botTokenOpcional != null && !botTokenOpcional.isBlank())
+                ? botTokenOpcional.trim()
+                : assistente.getTelegramBotToken();
+        String chatAlvo = (chatIdOpcional != null && !chatIdOpcional.isBlank())
+                ? chatIdOpcional.trim()
+                : assistente.getTelegramChatId();
+        return telegramNotificationService.enviarTeste(tokenAlvo, chatAlvo, assistente.getNome());
+    }
+
+    public List<TelegramNotificationService.TelegramChatCandidate> detectarChatsTelegram(UUID id, String botTokenOpcional) {
+        Assistente assistente = buscarEntidadeSegura(id);
+        String tokenAlvo = (botTokenOpcional != null && !botTokenOpcional.isBlank())
+                ? botTokenOpcional.trim()
+                : assistente.getTelegramBotToken();
+        return telegramNotificationService.descobrirChatsRecentes(tokenAlvo);
+    }
+
+    @Transactional
+    public AssistenteResponseDTO atualizarConfiguracaoChatwoot(UUID id,
+                                                               String chatwootUrl,
+                                                               String chatwootAccountId,
+                                                               String chatwootInboxId,
+                                                               String chatwootApiToken,
+                                                               String chatwootTeamId,
+                                                               Boolean ativo,
+                                                               boolean limparCredenciais,
+                                                               boolean regenerarWebhookSecret) {
+        Assistente assistente = buscarEntidadeSegura(id);
+
+        if (limparCredenciais) {
+            assistente.setChatwootUrl(null);
+            assistente.setChatwootAccountId(null);
+            assistente.setChatwootInboxId(null);
+            assistente.setChatwootApiToken(null);
+            assistente.setChatwootTeamId(null);
+            assistente.setChatwootWebhookSecret(null);
+            assistente.setChatwootAtivo(false);
+            assistente.setUpdatedAt(LocalDateTime.now());
+            return toDTO(assistenteRepository.save(assistente));
+        }
+
+        if (chatwootUrl != null) {
+            String limpo = chatwootUrl.trim();
+            assistente.setChatwootUrl(limpo.isEmpty() ? null : chatwootIntegrationService.validarENormalizarUrl(limpo));
+        }
+        if (chatwootAccountId != null) {
+            String limpo = chatwootAccountId.trim();
+            assistente.setChatwootAccountId(limpo.isEmpty()
+                    ? null
+                    : chatwootIntegrationService.validarIdNumerico(limpo, "Account ID", true));
+        }
+        if (chatwootInboxId != null) {
+            String limpo = chatwootInboxId.trim();
+            assistente.setChatwootInboxId(limpo.isEmpty()
+                    ? null
+                    : chatwootIntegrationService.validarIdNumerico(limpo, "Inbox ID", false));
+        }
+        if (chatwootApiToken != null) {
+            String limpo = chatwootApiToken.trim();
+            if (!limpo.isEmpty()) {
+                assistente.setChatwootApiToken(chatwootIntegrationService.validarApiToken(limpo));
+            }
+        }
+        if (chatwootTeamId != null) {
+            String limpo = chatwootTeamId.trim();
+            assistente.setChatwootTeamId(limpo.isEmpty()
+                    ? null
+                    : chatwootIntegrationService.validarIdNumerico(limpo, "Team ID", false));
+        }
+
+        if (regenerarWebhookSecret
+                || (assistente.hasChatwootConfigurado()
+                    && (assistente.getChatwootWebhookSecret() == null || assistente.getChatwootWebhookSecret().isBlank()))) {
+            assistente.setChatwootWebhookSecret(chatwootIntegrationService.gerarWebhookSecret());
+        }
+
+        if (ativo != null) {
+            if (Boolean.TRUE.equals(ativo) && !assistente.hasChatwootConfigurado()) {
+                throw new BusinessException("Configure a URL, Account ID e API Access Token do Chatwoot antes de ativar neste assistente.");
+            }
+            assistente.setChatwootAtivo(ativo);
+        } else if (!assistente.hasChatwootConfigurado()) {
+            assistente.setChatwootAtivo(false);
+        }
+
+        assistente.setUpdatedAt(LocalDateTime.now());
+        return toDTO(assistenteRepository.save(assistente));
+    }
+
+    public ChatwootIntegrationService.ChatwootConnectionTestResult testarChatwoot(
+            UUID id, String urlOpcional, String accountIdOpcional, String apiTokenOpcional) {
+        Assistente assistente = buscarEntidadeSegura(id);
+        String urlAlvo = (urlOpcional != null && !urlOpcional.isBlank()) ? urlOpcional.trim() : assistente.getChatwootUrl();
+        String accountAlvo = (accountIdOpcional != null && !accountIdOpcional.isBlank()) ? accountIdOpcional.trim() : assistente.getChatwootAccountId();
+        String tokenAlvo = (apiTokenOpcional != null && !apiTokenOpcional.isBlank()) ? apiTokenOpcional.trim() : assistente.getChatwootApiToken();
+        return chatwootIntegrationService.testarConexao(urlAlvo, accountAlvo, tokenAlvo);
+    }
+
     private AssistenteResponseDTO toDTO(Assistente assistente) {
         AssistenteResponseDTO dto = modelMapper.map(assistente, AssistenteResponseDTO.class);
         dto.setProtegidoPorSenha(assistente.temSenha());
         dto.setModoIdentificacao(assistente.getModoIdentificacao());
+        dto.setAgendaAtiva(assistente.isAgendaAtiva());
+        dto.setFusoHorario(assistente.getFusoHorario());
+        dto.setGoogleConectado(assistente.isGoogleConectado());
+        dto.setGoogleEmailConectado(assistente.getGoogleEmailConectado());
+        dto.setGoogleTokenExpiraEm(assistente.getGoogleTokenExpiraEm());
+
+        dto.setWhatsappTransbordo(assistente.getWhatsappTransbordo());
+        dto.setWhatsappAtivo(assistente.isWhatsappAtivo());
+        dto.setTelegramChatId(assistente.getTelegramChatId());
+        dto.setTelegramAtivo(assistente.isTelegramAtivo());
+        dto.setTelegramBotConfigurado(assistente.getTelegramBotToken() != null && !assistente.getTelegramBotToken().isBlank());
+        dto.setChatwootUrl(assistente.getChatwootUrl());
+        dto.setChatwootAccountId(assistente.getChatwootAccountId());
+        dto.setChatwootInboxId(assistente.getChatwootInboxId());
+        dto.setChatwootTeamId(assistente.getChatwootTeamId());
+        dto.setChatwootAtivo(assistente.isChatwootAtivo());
+        dto.setChatwootTokenConfigurado(assistente.getChatwootApiToken() != null && !assistente.getChatwootApiToken().isBlank());
+
+        if (assistente.hasChatwootConfigurado() && assistente.getEmpresaId() != null) {
+            empresaRepository.findById(assistente.getEmpresaId())
+                    .ifPresent(emp -> dto.setChatwootWebhookUrl(chatwootIntegrationService.montarWebhookUrl(emp, assistente)));
+        }
         return dto;
     }
 
+    @org.springframework.transaction.annotation.Transactional
     public void excluir(UUID id) {
         Assistente assistente = buscarEntidadeSegura(id);
         UUID empresaId = obterEmpresaIdContexto();
@@ -192,7 +459,11 @@ public class AssistenteService {
             documentoRepository.delete(doc);
         }
 
-        // 2. Apagar o assistente
+        // 2. Limpar agendamentos e profissionais vinculados (a tabela agendamento_auditoria permanece preservada)
+        agendamentoRepository.deleteByEmpresaIdAndAssistenteId(empresaId, id);
+        profissionalAgendaRepository.deleteByEmpresaIdAndAssistenteId(empresaId, id);
+
+        // 3. Apagar o assistente
         assistenteRepository.delete(assistente);
     }
 

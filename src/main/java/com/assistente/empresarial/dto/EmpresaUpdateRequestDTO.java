@@ -13,7 +13,7 @@ public class EmpresaUpdateRequestDTO {
 
     private String plano;
 
-    private String slackWebhookUrl;
+    private String dominiosPermitidos;
 
     public EmpresaUpdateRequestDTO() {
     }
@@ -56,11 +56,11 @@ public class EmpresaUpdateRequestDTO {
         this.plano = plano;
     }
 
-    public String getSlackWebhookUrl() {
-        return slackWebhookUrl;
+    public String getDominiosPermitidos() {
+        return dominiosPermitidos;
     }
 
-    public void setSlackWebhookUrl(String slackWebhookUrl) {
-        this.slackWebhookUrl = slackWebhookUrl;
+    public void setDominiosPermitidos(String dominiosPermitidos) {
+        this.dominiosPermitidos = dominiosPermitidos;
     }
 }

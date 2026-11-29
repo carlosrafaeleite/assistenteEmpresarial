@@ -10,10 +10,12 @@ import com.assistente.empresarial.model.Conversa;
 import com.assistente.empresarial.model.Mensagem;
 import com.assistente.empresarial.repository.EmpresaRepository;
 import com.assistente.empresarial.repository.VectorStoreRepository;
+import com.assistente.empresarial.security.SaasOwnerAuthorizationService;
 import com.assistente.empresarial.service.ChatService;
 import com.assistente.empresarial.service.StructuredOutputService;
 import com.assistente.empresarial.service.llm.LlmRouterService;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -33,32 +35,39 @@ public class ChatController {
     private final LlmRouterService llmRouterService;
     private final VectorStoreRepository vectorStoreRepository;
     private final StructuredOutputService structuredOutputService;
+    private final SaasOwnerAuthorizationService saasOwnerAuthorizationService;
 
+    @Autowired
     public ChatController(ChatService chatService,
                           EmpresaRepository empresaRepository,
                           LlmRouterService llmRouterService,
                           VectorStoreRepository vectorStoreRepository,
-                          StructuredOutputService structuredOutputService) {
+                          StructuredOutputService structuredOutputService,
+                          SaasOwnerAuthorizationService saasOwnerAuthorizationService) {
         this.chatService = chatService;
         this.empresaRepository = empresaRepository;
         this.llmRouterService = llmRouterService;
         this.vectorStoreRepository = vectorStoreRepository;
         this.structuredOutputService = structuredOutputService;
+        this.saasOwnerAuthorizationService = saasOwnerAuthorizationService;
     }
 
     @GetMapping("/llm/status")
     public ResponseEntity<Map<String, Object>> obterStatusLlm() {
+        saasOwnerAuthorizationService.assertCurrentUserIsSaasOwner();
         return ResponseEntity.ok(llmRouterService.getStatus());
     }
 
     @PostMapping("/llm/provedor")
     public ResponseEntity<Map<String, Object>> alterarProvedorLlm(@RequestParam String provedor) {
+        saasOwnerAuthorizationService.assertCurrentUserIsSaasOwner();
         llmRouterService.setActiveProvider(LlmProvider.fromString(provedor));
         return ResponseEntity.ok(llmRouterService.getStatus());
     }
 
     @GetMapping("/vetores/status")
     public ResponseEntity<Map<String, Object>> obterStatusBancoVetorial() {
+        saasOwnerAuthorizationService.assertCurrentUserIsSaasOwner();
         return ResponseEntity.ok(vectorStoreRepository.getHealthAndStats());
     }
 

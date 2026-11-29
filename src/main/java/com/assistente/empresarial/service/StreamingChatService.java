@@ -1,5 +1,6 @@
 package com.assistente.empresarial.service;
 
+import com.assistente.empresarial.dto.FallbackResult;
 import com.assistente.empresarial.dto.StreamChunkDTO;
 import com.assistente.empresarial.enuns.LlmProvider;
 import com.assistente.empresarial.model.Conversa;
@@ -16,6 +17,7 @@ import dev.langchain4j.model.openai.OpenAiStreamingChatModel;
 import dev.langchain4j.model.output.Response;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -26,11 +28,12 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 
 /**
  * Serviço de Streaming de Respostas (Server-Sent Events - SSE).
  * - Transmissão token-a-token em tempo real para o widget web e chat.
- * - Integração nativa com StreamingChatLanguageModel (OpenAI e Ollama).
+ * - Integração nativa com StreamingChatLanguageModel (OpenAI e Ollama) e fallback resiliente multi-provedor.
  * - Encerramento ordenado e persistência do histórico completo ao final da transmissão.
  */
 @Service
@@ -50,16 +53,29 @@ public class StreamingChatService {
     @Value("${ollama.chat-model:llama3.2}")
     private String ollamaChatModel;
 
+    @Value("${ollama.num-ctx:4096}")
+    private Integer ollamaNumCtx;
+
     private final LlmRouterService routerService;
     private final MensagemRepository mensagemRepository;
     private final ConversaRepository conversaRepository;
+    private final ResilientLlmService resilientLlmService;
+
+    @Autowired
+    public StreamingChatService(LlmRouterService routerService,
+                                MensagemRepository mensagemRepository,
+                                ConversaRepository conversaRepository,
+                                @Autowired(required = false) ResilientLlmService resilientLlmService) {
+        this.routerService = routerService;
+        this.mensagemRepository = mensagemRepository;
+        this.conversaRepository = conversaRepository;
+        this.resilientLlmService = resilientLlmService;
+    }
 
     public StreamingChatService(LlmRouterService routerService,
                                 MensagemRepository mensagemRepository,
                                 ConversaRepository conversaRepository) {
-        this.routerService = routerService;
-        this.mensagemRepository = mensagemRepository;
-        this.conversaRepository = conversaRepository;
+        this(routerService, mensagemRepository, conversaRepository, null);
     }
 
     /**
@@ -69,12 +85,23 @@ public class StreamingChatService {
                                Conversa conversa,
                                List<String> fontes,
                                SseEmitter emitter) {
+        streamResponse(messages, conversa, fontes, emitter, null);
+    }
+
+    /**
+     * Executa streaming de resposta da LLM com callback ao concluir (para contabilização de tokens de saída e cache).
+     */
+    public void streamResponse(List<ChatMessage> messages,
+                               Conversa conversa,
+                               List<String> fontes,
+                               SseEmitter emitter,
+                               Consumer<String> onCompleteCallback) {
 
         StreamingChatLanguageModel streamingModel = resolveStreamingModel();
 
         if (streamingModel == null) {
-            log.warn("Nenhum modelo de streaming nativo configurado. Realizando streaming simulado por chunks.");
-            streamSimulado(messages, conversa, fontes, emitter);
+            log.debug("Nenhum modelo de streaming nativo ativo para o provedor atual. Utilizando streaming resiliente por chunks.");
+            streamSimulado(messages, conversa, fontes, emitter, onCompleteCallback);
             return;
         }
 
@@ -99,6 +126,7 @@ public class StreamingChatService {
                     log.info("Streaming concluído com sucesso. Tamanho gerado: {} chars", fullResponse.length());
 
                     salvarRespostaIA(conversa, fullResponse, fontes);
+                    notificarConclusao(onCompleteCallback, fullResponse);
 
                     sendSseEvent(emitter, "done", StreamChunkDTO.done(Map.of(
                             "conversaId", conversa.getId(),
@@ -109,27 +137,40 @@ public class StreamingChatService {
 
                 @Override
                 public void onError(Throwable error) {
-                    log.error("Erro no streaming do modelo LLM: {}", error.getMessage(), error);
-                    sendSseEvent(emitter, "error", StreamChunkDTO.error("Ocorreu uma instabilidade na transmissão."));
-                    emitter.completeWithError(error);
+                    log.warn("Erro no streaming nativo: {}. Acionando fallback resiliente...", error.getMessage());
+                    if (fullTextBuilder.isEmpty() && resilientLlmService != null) {
+                        streamSimulado(messages, conversa, fontes, emitter, onCompleteCallback);
+                    } else {
+                        sendSseEvent(emitter, "error", StreamChunkDTO.error("Ocorreu uma instabilidade na transmissão."));
+                        emitter.completeWithError(error);
+                    }
                 }
             });
         } catch (Exception e) {
-            log.error("Falha ao iniciar streaming: {}", e.getMessage(), e);
-            sendSseEvent(emitter, "error", StreamChunkDTO.error("Falha ao conectar com o serviço de IA."));
-            emitter.completeWithError(e);
+            log.warn("Falha ao iniciar streaming nativo: {}. Acionando fallback resiliente...", e.getMessage());
+            streamSimulado(messages, conversa, fontes, emitter, onCompleteCallback);
         }
     }
 
-    private void streamSimulado(List<ChatMessage> messages, Conversa conversa, List<String> fontes, SseEmitter emitter) {
+    private void streamSimulado(List<ChatMessage> messages,
+                                Conversa conversa,
+                                List<String> fontes,
+                                SseEmitter emitter,
+                                Consumer<String> onCompleteCallback) {
         CompletableFuture.runAsync(() -> {
             try {
                 if (fontes != null && !fontes.isEmpty()) {
                     sendSseEvent(emitter, "fontes", StreamChunkDTO.fontes(Map.of("fontes", fontes)));
                 }
 
-                Response<AiMessage> response = routerService.getActiveModel().generate(messages);
-                String text = response.content().text();
+                String text;
+                if (resilientLlmService != null) {
+                    FallbackResult fallbackResult = resilientLlmService.generateWithFallback(messages);
+                    text = fallbackResult.getResponse().content().text();
+                } else {
+                    Response<AiMessage> response = routerService.getActiveModel().generate(messages);
+                    text = response.content().text();
+                }
 
                 // Divide em pequenas palavras simulando fluidez rápida de streaming
                 String[] words = text.split("(?<=\\s)");
@@ -139,6 +180,7 @@ public class StreamingChatService {
                 }
 
                 salvarRespostaIA(conversa, text, fontes);
+                notificarConclusao(onCompleteCallback, text);
 
                 sendSseEvent(emitter, "done", StreamChunkDTO.done(Map.of(
                         "conversaId", conversa.getId(),
@@ -147,10 +189,21 @@ public class StreamingChatService {
                 emitter.complete();
             } catch (Exception e) {
                 log.error("Erro no streaming simulado: {}", e.getMessage(), e);
-                sendSseEvent(emitter, "error", StreamChunkDTO.error(e.getMessage()));
+                sendSseEvent(emitter, "error", StreamChunkDTO.error("Ocorreu uma instabilidade temporária ao processar a resposta."));
                 emitter.completeWithError(e);
             }
         });
+    }
+
+    private void notificarConclusao(Consumer<String> onCompleteCallback, String fullResponse) {
+        if (onCompleteCallback == null) {
+            return;
+        }
+        try {
+            onCompleteCallback.accept(fullResponse);
+        } catch (Exception e) {
+            log.warn("Falha ao executar pós-processamento de streaming: {}", e.getMessage());
+        }
     }
 
     private void salvarRespostaIA(Conversa conversa, String respostaTexto, List<String> fontes) {
@@ -180,9 +233,11 @@ public class StreamingChatService {
         }
 
         if (active == LlmProvider.OLLAMA && ollamaBaseUrl != null && !ollamaBaseUrl.trim().isEmpty()) {
+            int ctx = (ollamaNumCtx != null && ollamaNumCtx > 0) ? ollamaNumCtx : 4096;
             return OllamaStreamingChatModel.builder()
                     .baseUrl(ollamaBaseUrl)
                     .modelName(ollamaChatModel)
+                    .numCtx(ctx)
                     .timeout(Duration.ofSeconds(120))
                     .build();
         }

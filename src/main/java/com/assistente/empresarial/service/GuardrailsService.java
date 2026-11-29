@@ -35,7 +35,12 @@ public class GuardrailsService {
     };
 
     // Padrões de PII
-    private static final Pattern CPF_PATTERN = Pattern.compile("\\b\\d{3}\\.?\\d{3}\\.?\\d{3}-?\\d{2}\\b");
+    // CPF formatado (XXX.XXX.XXX-XX) sempre é anonimizado
+    private static final Pattern CPF_FORMATTED_PATTERN = Pattern.compile("\\b\\d{3}\\.\\d{3}\\.\\d{3}-\\d{2}\\b");
+    // 11 dígitos seguidos sem formatação: exige validação para NÃO confundir com celular brasileiro com DDD (ex: 12997353844)
+    private static final Pattern ELEVEN_DIGITS_PATTERN = Pattern.compile("\\b\\d{11}\\b");
+    private static final Pattern PHONE_CONTEXT_PATTERN = Pattern.compile("(?i)(?:telef\\w*|fone|cel\\w*|whats\\w*|zap|contato|ddd|ligar|n[uú]mero)\\s*(?:e|é|:|=|-|para)?\\s*$");
+    private static final Pattern CPF_CONTEXT_PATTERN = Pattern.compile("(?i)(?:cpf|documento|doc)\\s*(?:e|é|:|=|-)?\\s*$");
     private static final Pattern CREDIT_CARD_PATTERN = Pattern.compile("\\b(?:\\d{4}[ -]?){3}\\d{4}\\b");
     private static final Pattern CREDENTIAL_PATTERN = Pattern.compile("(?i)\\b(senha|password|api[_-]?key|secret|bearer)\\s*[:=]\\s*\\S+");
 
@@ -63,8 +68,15 @@ public class GuardrailsService {
         boolean piiFound = false;
         List<String> notes = new ArrayList<>();
 
-        if (CPF_PATTERN.matcher(sanitized).find()) {
-            sanitized = CPF_PATTERN.matcher(sanitized).replaceAll("[CPF PROTEGIDO]");
+        if (CPF_FORMATTED_PATTERN.matcher(sanitized).find()) {
+            sanitized = CPF_FORMATTED_PATTERN.matcher(sanitized).replaceAll("[CPF PROTEGIDO]");
+            piiFound = true;
+            notes.add("CPF anonimizado para proteção de dados");
+        }
+
+        String aposCpfSemPontuacao = anonimizarCpfsSemPontuacaoPreservandoTelefones(sanitized);
+        if (!aposCpfSemPontuacao.equals(sanitized)) {
+            sanitized = aposCpfSemPontuacao;
             piiFound = true;
             notes.add("CPF anonimizado para proteção de dados");
         }
@@ -114,5 +126,73 @@ public class GuardrailsService {
         }
 
         return sanitized.trim();
+    }
+
+    /**
+     * Anonimiza sequências de 11 dígitos somente quando se trata de CPF,
+     * preservando celulares brasileiros com DDD (ex: 12997353844) necessários para agendamento e contato.
+     */
+    private String anonimizarCpfsSemPontuacaoPreservandoTelefones(String text) {
+        java.util.regex.Matcher matcher = ELEVEN_DIGITS_PATTERN.matcher(text);
+        StringBuffer sb = new StringBuffer();
+        boolean changed = false;
+
+        while (matcher.find()) {
+            String digits = matcher.group();
+            int start = matcher.start();
+            String before = text.substring(Math.max(0, start - 30), start);
+
+            boolean contextoTelefone = PHONE_CONTEXT_PATTERN.matcher(before).find();
+            boolean contextoCpf = CPF_CONTEXT_PATTERN.matcher(before).find();
+            boolean pareceCelularBr = digits.matches("^[1-9][0-9]9\\d{8}$");
+
+            boolean deveAnonimizar;
+            if (contextoCpf) {
+                deveAnonimizar = true;
+            } else if (contextoTelefone || pareceCelularBr) {
+                deveAnonimizar = false;
+            } else {
+                deveAnonimizar = isCpfMatematicamenteValido(digits);
+            }
+
+            if (deveAnonimizar) {
+                matcher.appendReplacement(sb, "[CPF PROTEGIDO]");
+                changed = true;
+            } else {
+                matcher.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(digits));
+            }
+        }
+
+        if (!changed) {
+            return text;
+        }
+        matcher.appendTail(sb);
+        return sb.toString();
+    }
+
+    private boolean isCpfMatematicamenteValido(String digits) {
+        if (digits == null || !digits.matches("\\d{11}")) {
+            return false;
+        }
+        // Rejeita sequências repetidas (00000000000, 11111111111, etc.)
+        if (digits.chars().distinct().count() == 1) {
+            return false;
+        }
+        int soma1 = 0;
+        for (int i = 0; i < 9; i++) {
+            soma1 += (digits.charAt(i) - '0') * (10 - i);
+        }
+        int d1 = 11 - (soma1 % 11);
+        if (d1 >= 10) d1 = 0;
+        if (d1 != (digits.charAt(9) - '0')) {
+            return false;
+        }
+        int soma2 = 0;
+        for (int i = 0; i < 10; i++) {
+            soma2 += (digits.charAt(i) - '0') * (11 - i);
+        }
+        int d2 = 11 - (soma2 % 11);
+        if (d2 >= 10) d2 = 0;
+        return d2 == (digits.charAt(10) - '0');
     }
 }

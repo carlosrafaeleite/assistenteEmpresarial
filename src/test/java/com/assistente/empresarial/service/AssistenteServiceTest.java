@@ -5,9 +5,11 @@ import com.assistente.empresarial.dto.AssistenteResponseDTO;
 import com.assistente.empresarial.enuns.ModoIdentificacaoChat;
 import com.assistente.empresarial.model.Assistente;
 import com.assistente.empresarial.model.Empresa;
+import com.assistente.empresarial.repository.AgendamentoRepository;
 import com.assistente.empresarial.repository.AssistenteRepository;
 import com.assistente.empresarial.repository.DocumentoRepository;
 import com.assistente.empresarial.repository.EmpresaRepository;
+import com.assistente.empresarial.repository.ProfissionalAgendaRepository;
 import com.assistente.empresarial.security.TenantContext;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.store.embedding.EmbeddingStore;
@@ -47,6 +49,15 @@ class AssistenteServiceTest {
     @Mock
     private EmbeddingStore<TextSegment> embeddingStore;
 
+    @Mock
+    private ProfissionalAgendaRepository profissionalAgendaRepository;
+
+    @Mock
+    private AgendamentoRepository agendamentoRepository;
+
+    @Mock
+    private GoogleCalendarService googleCalendarService;
+
     private PasswordEncoder passwordEncoder;
     private ModelMapper modelMapper;
     private AssistenteService assistenteService;
@@ -63,7 +74,10 @@ class AssistenteServiceTest {
                 documentoRepository,
                 fileStorageService,
                 embeddingStore,
-                passwordEncoder
+                passwordEncoder,
+                profissionalAgendaRepository,
+                agendamentoRepository,
+                googleCalendarService
         );
         TenantContext.setTenantId(empresaId);
     }

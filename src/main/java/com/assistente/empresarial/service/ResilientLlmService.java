@@ -43,14 +43,21 @@ public class ResilientLlmService {
     }
 
     public FallbackResult generateWithFallback(List<ChatMessage> messages) {
+        return generateWithFallback(messages, null);
+    }
+
+    public FallbackResult generateWithFallback(List<ChatMessage> messages, LlmProvider skipProvider) {
         LlmProvider active = routerService.getActiveProvider();
         List<LlmChatService> cascadeOrder = determineCascadeOrder(active);
 
         String firstErrorMessage = null;
-        boolean fallbackOccurred = false;
+        boolean fallbackOccurred = skipProvider != null;
 
         for (int i = 0; i < cascadeOrder.size(); i++) {
             LlmChatService service = cascadeOrder.get(i);
+            if (skipProvider != null && service.getProvider() == skipProvider) {
+                continue;
+            }
             if (!service.isConfigured()) {
                 continue;
             }
@@ -72,7 +79,7 @@ public class ResilientLlmService {
         log.error("Todos os provedores de LLM falharam. Ativando resposta de degradação graciosa.");
         String degradedText = "No momento nossos servidores de inteligência artificial estão com alta demanda temporária. Suas dúvidas foram registradas. Você gostaria de falar diretamente com um atendente humano?";
         AiMessage degradedMessage = AiMessage.from(degradedText);
-        return new FallbackResult(Response.from(degradedMessage), LlmProvider.OLLAMA, true, firstErrorMessage);
+        return new FallbackResult(Response.from(degradedMessage), active != null ? active : LlmProvider.OLLAMA, true, firstErrorMessage);
     }
 
     private List<LlmChatService> determineCascadeOrder(LlmProvider activeProvider) {

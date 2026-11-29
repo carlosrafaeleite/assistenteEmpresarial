@@ -19,6 +19,8 @@ public class SaasOverviewResponseDTO {
     private long empresasAtivas;
     private long empresasInativas;
     private long empresasPlanoSimples;
+    private long empresasPlanoStart;
+    private long empresasPlanoProfissional;
     private long empresasPlanoEmpresarial;
     private long empresasComCreditoBaixo;
 
@@ -126,6 +128,22 @@ public class SaasOverviewResponseDTO {
 
     public void setEmpresasPlanoSimples(long empresasPlanoSimples) {
         this.empresasPlanoSimples = empresasPlanoSimples;
+    }
+
+    public long getEmpresasPlanoStart() {
+        return empresasPlanoStart;
+    }
+
+    public void setEmpresasPlanoStart(long empresasPlanoStart) {
+        this.empresasPlanoStart = empresasPlanoStart;
+    }
+
+    public long getEmpresasPlanoProfissional() {
+        return empresasPlanoProfissional;
+    }
+
+    public void setEmpresasPlanoProfissional(long empresasPlanoProfissional) {
+        this.empresasPlanoProfissional = empresasPlanoProfissional;
     }
 
     public long getEmpresasPlanoEmpresarial() {

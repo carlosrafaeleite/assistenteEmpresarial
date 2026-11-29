@@ -1,5 +1,6 @@
 package com.assistente.empresarial.security;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
@@ -18,15 +19,19 @@ import io.jsonwebtoken.security.Keys;
 @Service
 public class JwtService {
 
-    // Em produção, coloque esta chave no application.properties (mínimo de 32 caracteres)
-	@Value("${api.security.token.secret}")
+    // Em produção, configure JWT_SECRET via variável de ambiente (mínimo de 32 bytes / 256 bits)
+    @Value("${api.security.token.secret}")
     private String secretKey;
 
-    @Value("${jwt.expiration:8640000000000}") // 24 horas em milissegundos
-    private long jwtExpiration;
+    @Value("${jwt.expiration:86400000}") // 24 horas em milissegundos
+    private long jwtExpiration = 86_400_000L;
 
     private SecretKey getSigningKey() {
-        return Keys.hmacShaKeyFor(secretKey.getBytes());
+        byte[] keyBytes = secretKey != null ? secretKey.getBytes(StandardCharsets.UTF_8) : new byte[0];
+        if (keyBytes.length < 32) {
+            throw new IllegalStateException("JWT secret inválido: deve possuir no mínimo 32 bytes (256 bits).");
+        }
+        return Keys.hmacShaKeyFor(keyBytes);
     }
 
     public String gerarToken(Usuario usuario) {

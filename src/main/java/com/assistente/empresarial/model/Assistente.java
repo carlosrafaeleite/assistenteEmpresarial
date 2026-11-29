@@ -59,6 +59,61 @@ public class Assistente {
 	@Column(name = "modo_identificacao", length = 40, columnDefinition = "varchar(40) default 'NOME_CONTATO_OPCIONAL'")
 	private ModoIdentificacaoChat modoIdentificacao = ModoIdentificacaoChat.NOME_CONTATO_OPCIONAL;
 
+	@Column(name = "agenda_ativa", nullable = false, columnDefinition = "boolean default false")
+	private Boolean agendaAtiva = false;
+
+	@Column(name = "fuso_horario", length = 64, columnDefinition = "varchar(64) default 'America/Sao_Paulo'")
+	private String fusoHorario = "America/Sao_Paulo";
+
+	@Column(name = "google_access_token", columnDefinition = "TEXT")
+	private String googleAccessToken;
+
+	@Column(name = "google_refresh_token", columnDefinition = "TEXT")
+	private String googleRefreshToken;
+
+	@Column(name = "google_token_expira_em")
+	private LocalDateTime googleTokenExpiraEm;
+
+	@Column(name = "google_email_conectado", length = 255)
+	private String googleEmailConectado;
+
+	// Canais & Transbordo individuais por assistente (prevalecem sobre a configuração geral da empresa)
+	@Column(name = "whatsapp_transbordo", length = 30)
+	private String whatsappTransbordo;
+
+	@Column(name = "whatsapp_ativo", nullable = false, columnDefinition = "boolean default false")
+	private Boolean whatsappAtivo = false;
+
+	@Column(name = "telegram_bot_token", length = 255)
+	private String telegramBotToken;
+
+	@Column(name = "telegram_chat_id", length = 100)
+	private String telegramChatId;
+
+	@Column(name = "telegram_ativo", nullable = false, columnDefinition = "boolean default false")
+	private Boolean telegramAtivo = false;
+
+	@Column(name = "chatwoot_url", length = 500)
+	private String chatwootUrl;
+
+	@Column(name = "chatwoot_account_id", length = 50)
+	private String chatwootAccountId;
+
+	@Column(name = "chatwoot_inbox_id", length = 50)
+	private String chatwootInboxId;
+
+	@Column(name = "chatwoot_api_token", length = 255)
+	private String chatwootApiToken;
+
+	@Column(name = "chatwoot_team_id", length = 50)
+	private String chatwootTeamId;
+
+	@Column(name = "chatwoot_webhook_secret", length = 120)
+	private String chatwootWebhookSecret;
+
+	@Column(name = "chatwoot_ativo", nullable = false, columnDefinition = "boolean default false")
+	private Boolean chatwootAtivo = false;
+
 	public Assistente() {
 	}
 
@@ -192,5 +247,185 @@ public class Assistente {
 
 	public void setModoIdentificacao(ModoIdentificacaoChat modoIdentificacao) {
 		this.modoIdentificacao = modoIdentificacao != null ? modoIdentificacao : ModoIdentificacaoChat.NOME_CONTATO_OPCIONAL;
+	}
+
+	public boolean isAgendaAtiva() {
+		return Boolean.TRUE.equals(agendaAtiva);
+	}
+
+	public Boolean getAgendaAtiva() {
+		return Boolean.TRUE.equals(agendaAtiva);
+	}
+
+	public void setAgendaAtiva(Boolean agendaAtiva) {
+		this.agendaAtiva = Boolean.TRUE.equals(agendaAtiva);
+	}
+
+	public String getFusoHorario() {
+		return (fusoHorario != null && !fusoHorario.isBlank()) ? fusoHorario : "America/Sao_Paulo";
+	}
+
+	public void setFusoHorario(String fusoHorario) {
+		this.fusoHorario = (fusoHorario != null && !fusoHorario.isBlank()) ? fusoHorario.trim() : "America/Sao_Paulo";
+	}
+
+	public String getGoogleAccessToken() {
+		return googleAccessToken;
+	}
+
+	public void setGoogleAccessToken(String googleAccessToken) {
+		this.googleAccessToken = googleAccessToken;
+	}
+
+	public String getGoogleRefreshToken() {
+		return googleRefreshToken;
+	}
+
+	public void setGoogleRefreshToken(String googleRefreshToken) {
+		this.googleRefreshToken = googleRefreshToken;
+	}
+
+	public LocalDateTime getGoogleTokenExpiraEm() {
+		return googleTokenExpiraEm;
+	}
+
+	public void setGoogleTokenExpiraEm(LocalDateTime googleTokenExpiraEm) {
+		this.googleTokenExpiraEm = googleTokenExpiraEm;
+	}
+
+	public String getGoogleEmailConectado() {
+		return googleEmailConectado;
+	}
+
+	public void setGoogleEmailConectado(String googleEmailConectado) {
+		this.googleEmailConectado = googleEmailConectado;
+	}
+
+	public boolean isGoogleConectado() {
+		return (googleRefreshToken != null && !googleRefreshToken.isBlank())
+				|| (googleAccessToken != null && !googleAccessToken.isBlank());
+	}
+
+	public String getWhatsappTransbordo() {
+		return whatsappTransbordo;
+	}
+
+	public void setWhatsappTransbordo(String whatsappTransbordo) {
+		this.whatsappTransbordo = whatsappTransbordo;
+	}
+
+	public boolean isWhatsappAtivo() {
+		return Boolean.TRUE.equals(whatsappAtivo);
+	}
+
+	public void setWhatsappAtivo(boolean whatsappAtivo) {
+		this.whatsappAtivo = whatsappAtivo;
+	}
+
+	public boolean hasWhatsappConfigurado() {
+		return whatsappTransbordo != null && !whatsappTransbordo.isBlank();
+	}
+
+	public boolean isWhatsappProntoParaTransbordo() {
+		return isWhatsappAtivo() && hasWhatsappConfigurado();
+	}
+
+	public String getTelegramBotToken() {
+		return telegramBotToken;
+	}
+
+	public void setTelegramBotToken(String telegramBotToken) {
+		this.telegramBotToken = telegramBotToken;
+	}
+
+	public String getTelegramChatId() {
+		return telegramChatId;
+	}
+
+	public void setTelegramChatId(String telegramChatId) {
+		this.telegramChatId = telegramChatId;
+	}
+
+	public boolean isTelegramAtivo() {
+		return Boolean.TRUE.equals(telegramAtivo);
+	}
+
+	public void setTelegramAtivo(boolean telegramAtivo) {
+		this.telegramAtivo = telegramAtivo;
+	}
+
+	public boolean hasTelegramConfigurado() {
+		return telegramBotToken != null && !telegramBotToken.isBlank()
+				&& telegramChatId != null && !telegramChatId.isBlank();
+	}
+
+	public boolean isTelegramProntoParaNotificar() {
+		return isTelegramAtivo() && hasTelegramConfigurado();
+	}
+
+	public String getChatwootUrl() {
+		return chatwootUrl;
+	}
+
+	public void setChatwootUrl(String chatwootUrl) {
+		this.chatwootUrl = chatwootUrl;
+	}
+
+	public String getChatwootAccountId() {
+		return chatwootAccountId;
+	}
+
+	public void setChatwootAccountId(String chatwootAccountId) {
+		this.chatwootAccountId = chatwootAccountId;
+	}
+
+	public String getChatwootInboxId() {
+		return chatwootInboxId;
+	}
+
+	public void setChatwootInboxId(String chatwootInboxId) {
+		this.chatwootInboxId = chatwootInboxId;
+	}
+
+	public String getChatwootApiToken() {
+		return chatwootApiToken;
+	}
+
+	public void setChatwootApiToken(String chatwootApiToken) {
+		this.chatwootApiToken = chatwootApiToken;
+	}
+
+	public String getChatwootTeamId() {
+		return chatwootTeamId;
+	}
+
+	public void setChatwootTeamId(String chatwootTeamId) {
+		this.chatwootTeamId = chatwootTeamId;
+	}
+
+	public String getChatwootWebhookSecret() {
+		return chatwootWebhookSecret;
+	}
+
+	public void setChatwootWebhookSecret(String chatwootWebhookSecret) {
+		this.chatwootWebhookSecret = chatwootWebhookSecret;
+	}
+
+	public boolean isChatwootAtivo() {
+		return Boolean.TRUE.equals(chatwootAtivo);
+	}
+
+	public void setChatwootAtivo(boolean chatwootAtivo) {
+		this.chatwootAtivo = chatwootAtivo;
+	}
+
+	public boolean hasChatwootConfigurado() {
+		return chatwootUrl != null && !chatwootUrl.isBlank()
+				&& chatwootAccountId != null && !chatwootAccountId.isBlank()
+				&& chatwootApiToken != null && !chatwootApiToken.isBlank();
+	}
+
+	public boolean isChatwootPronto() {
+		return isChatwootAtivo() && hasChatwootConfigurado();
 	}
 }

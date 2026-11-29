@@ -49,13 +49,23 @@ public class ContextWindowService {
         }
 
         // 2. Histórico da Conversa
+        boolean ultimaJaEhAtual = false;
         if (conversaId != null) {
             List<ChatMessage> historyMessages = retrieveWindowedHistory(conversaId, maxMessages, maxTokens);
+            if (!historyMessages.isEmpty() && currentPrompt != null) {
+                ChatMessage lastMsg = historyMessages.get(historyMessages.size() - 1);
+                if (lastMsg instanceof UserMessage um
+                        && currentPrompt.trim().equals(um.singleText() != null ? um.singleText().trim() : "")) {
+                    ultimaJaEhAtual = true;
+                }
+            }
             fullList.addAll(historyMessages);
         }
 
-        // 3. Mensagem atual do Usuário
-        fullList.add(UserMessage.from(currentPrompt));
+        // 3. Mensagem atual do Usuário (evita duplicação quando a mensagem já foi persistida no histórico antes da montagem)
+        if (!ultimaJaEhAtual) {
+            fullList.add(UserMessage.from(currentPrompt));
+        }
 
         log.debug("Janela de contexto montada com {} mensagens totais (incluindo sistema e usuário atual)", fullList.size());
         return fullList;

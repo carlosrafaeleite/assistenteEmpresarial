@@ -27,4 +27,12 @@ public interface ConversaRepository extends JpaRepository<Conversa, UUID> {
     List<Conversa> findByCreatedAtBetween(LocalDateTime inicio, LocalDateTime fim);
 
     List<Conversa> findByEmpresaIdAndCreatedAtBetween(UUID empresaId, LocalDateTime inicio, LocalDateTime fim);
+
+    List<Conversa> findByEmpresaIdAndClienteEmailIgnoreCase(UUID empresaId, String clienteEmail);
+
+    List<Conversa> findByEmpresaIdAndClienteIdentificador(UUID empresaId, String clienteIdentificador);
+
+    List<Conversa> findByEmpresaIdAndUpdatedAtBefore(UUID empresaId, LocalDateTime limite);
+
+    Optional<Conversa> findByEmpresaIdAndChatwootConversationId(UUID empresaId, Long chatwootConversationId);
 }

@@ -6,9 +6,11 @@ import com.assistente.empresarial.dto.ValidarSenhaDTO;
 import com.assistente.empresarial.dto.WidgetConfigResponseDTO;
 import com.assistente.empresarial.service.ChatService;
 import com.assistente.empresarial.service.RateLimitService;
+import com.assistente.empresarial.service.WidgetOriginValidatorService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -20,20 +22,28 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/publico/chat")
-@CrossOrigin(originPatterns = "*")
 public class PublicChatController {
 
     private final ChatService chatService;
     private final RateLimitService rateLimitService;
+    private final WidgetOriginValidatorService widgetOriginValidatorService;
+
+    @Value("${app.security.trust-proxy-headers:false}")
+    private boolean trustProxyHeaders = false;
 
     @Autowired
-    public PublicChatController(ChatService chatService, @Autowired(required = false) RateLimitService rateLimitService) {
+    public PublicChatController(ChatService chatService,
+                                @Autowired(required = false) RateLimitService rateLimitService,
+                                @Autowired(required = false) WidgetOriginValidatorService widgetOriginValidatorService) {
         this.chatService = chatService;
         this.rateLimitService = rateLimitService != null ? rateLimitService : new RateLimitService();
+        this.widgetOriginValidatorService = widgetOriginValidatorService != null
+                ? widgetOriginValidatorService
+                : new WidgetOriginValidatorService();
     }
 
     public PublicChatController(ChatService chatService) {
-        this(chatService, new RateLimitService());
+        this(chatService, new RateLimitService(), new WidgetOriginValidatorService());
     }
 
     // Rotas com empresaSlug e assistenteSlug
@@ -44,6 +54,7 @@ public class PublicChatController {
             HttpServletRequest httpRequest) {
 
         rateLimitService.verificarLimiteEndpointPublico(extrairIpCliente(httpRequest));
+        widgetOriginValidatorService.validarOrigemPorSlug(empresaSlug, httpRequest);
         WidgetConfigResponseDTO config = chatService.obterConfiguracaoWidget(empresaSlug, assistenteSlug);
         return ResponseEntity.ok(config);
     }
@@ -56,6 +67,7 @@ public class PublicChatController {
             HttpServletRequest httpRequest) {
 
         rateLimitService.verificarLimiteEndpointPublico(extrairIpCliente(httpRequest));
+        widgetOriginValidatorService.validarOrigemPorSlug(empresaSlug, httpRequest);
         String senha = request != null ? request.getSenha() : null;
         boolean valido = chatService.validarSenhaAssistente(empresaSlug, assistenteSlug, senha);
         if (!valido) {
@@ -72,8 +84,11 @@ public class PublicChatController {
             @Valid @RequestBody ChatRequestDTO request,
             HttpServletRequest httpRequest) {
 
+        String ip = extrairIpCliente(httpRequest);
+        rateLimitService.verificarLimiteEndpointPublico(ip);
+        widgetOriginValidatorService.validarOrigemPorSlug(empresaSlug, httpRequest);
         if (request.getClienteIdentificador() == null || request.getClienteIdentificador().isBlank()) {
-            request.setClienteIdentificador(extrairIpCliente(httpRequest));
+            request.setClienteIdentificador(ip);
         }
         ChatResponseDTO response = chatService.responderPublico(empresaSlug, assistenteSlug, request);
         return ResponseEntity.ok(response);
@@ -86,8 +101,11 @@ public class PublicChatController {
             @Valid @RequestBody ChatRequestDTO request,
             HttpServletRequest httpRequest) {
 
+        String ip = extrairIpCliente(httpRequest);
+        rateLimitService.verificarLimiteEndpointPublico(ip);
+        widgetOriginValidatorService.validarOrigemPorSlug(empresaSlug, httpRequest);
         if (request.getClienteIdentificador() == null || request.getClienteIdentificador().isBlank()) {
-            request.setClienteIdentificador(extrairIpCliente(httpRequest));
+            request.setClienteIdentificador(ip);
         }
         return chatService.iniciarStreamingPublico(empresaSlug, assistenteSlug, request);
     }
@@ -96,7 +114,8 @@ public class PublicChatController {
      * Canal SSE em tempo real para o cliente no Widget receber respostas do atendente humano.
      */
     @GetMapping(value = "/conversa/{conversaId}/eventos", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter streamEventosConversa(@PathVariable UUID conversaId) {
+    public SseEmitter streamEventosConversa(@PathVariable UUID conversaId, HttpServletRequest httpRequest) {
+        rateLimitService.verificarLimiteEndpointPublico(extrairIpCliente(httpRequest));
         return chatService.conectarEventosConversaPublica(conversaId);
     }
 
@@ -134,9 +153,11 @@ public class PublicChatController {
 
     private String extrairIpCliente(HttpServletRequest request) {
         if (request == null) return "unknown";
-        String xff = request.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) {
-            return xff.split(",")[0].trim();
+        if (trustProxyHeaders) {
+            String xff = request.getHeader("X-Forwarded-For");
+            if (xff != null && !xff.isBlank()) {
+                return xff.split(",")[0].trim();
+            }
         }
         return request.getRemoteAddr() != null ? request.getRemoteAddr() : "unknown";
     }

@@ -29,7 +29,7 @@ public class SaasAdminService {
 
     private static final DateTimeFormatter ISO_DATE = DateTimeFormatter.ISO_LOCAL_DATE;
     private static final DateTimeFormatter LABEL_DD_MM = DateTimeFormatter.ofPattern("dd/MM");
-    private static final long LIMIAR_CREDITO_BAIXO_TOKENS = 10_000L;
+    private static final long LIMIAR_INTERACOES_BAIXO = 20L;
     private static final double LIMIAR_CREDITO_BAIXO_PERCENT = 85.0;
 
     private final SaasOwnerAuthorizationService ownerAuthService;
@@ -179,6 +179,8 @@ public class SaasAdminService {
         long empresasAtivas = 0;
         long empresasInativas = 0;
         long planoSimples = 0;
+        long planoStart = 0;
+        long planoProfissional = 0;
         long planoEmpresarial = 0;
         long creditosBaixos = 0;
         long totalCreditosDisponiveis = 0;
@@ -195,7 +197,12 @@ public class SaasAdminService {
         for (Empresa empresa : todasEmpresas) {
             UUID empId = empresa.getId();
             if (empresa.isStatus()) empresasAtivas++; else empresasInativas++;
-            if (empresa.getPlano() == PlanoEmpresa.EMPRESARIAL) planoEmpresarial++; else planoSimples++;
+            switch (empresa.getPlano()) {
+                case START -> planoStart++;
+                case PROFISSIONAL -> planoProfissional++;
+                case EMPRESARIAL -> planoEmpresarial++;
+                default -> planoSimples++;
+            }
 
             long docsUsados = documentoRepository.countByEmpresaId(empId);
             long bytesUsados = documentoRepository.sumTamanhoBytesByEmpresaId(empId);
@@ -358,6 +365,8 @@ public class SaasAdminService {
         overview.setEmpresasAtivas(empresasAtivas);
         overview.setEmpresasInativas(empresasInativas);
         overview.setEmpresasPlanoSimples(planoSimples);
+        overview.setEmpresasPlanoStart(planoStart);
+        overview.setEmpresasPlanoProfissional(planoProfissional);
         overview.setEmpresasPlanoEmpresarial(planoEmpresarial);
         overview.setEmpresasComCreditoBaixo(creditosBaixos);
 
@@ -487,14 +496,19 @@ public class SaasAdminService {
         Empresa empresa = empresaRepository.findById(empresaId)
                 .orElseThrow(() -> new ResourceNotFoundException("Empresa cliente não encontrada."));
 
-        long saldoAnterior = empresa.getCreditosTokens();
+        long saldoAnterior = empresa.getInteracoesDisponiveis();
 
         if (request.getPlano() != null && !request.getPlano().trim().isEmpty()) {
             PlanoEmpresa novoPlano = PlanoEmpresa.fromString(request.getPlano());
             empresa.setPlano(novoPlano);
+            if (request.getLimiteAssistentes() == null) {
+                empresa.setLimiteAssistentes(Math.max(empresa.getLimiteAssistentes(), novoPlano.getMaxAssistentes()));
+            }
             if (Boolean.TRUE.equals(request.getConcederFranquiaPlano())
-                    && empresa.getCreditosTokens() < novoPlano.getCreditosIniciais()) {
-                empresa.setCreditosTokens(novoPlano.getCreditosIniciais());
+                    && empresa.getInteracoesDisponiveis() < novoPlano.getLimiteInteracoesMensal()) {
+                empresa.setInteracoesDisponiveis(novoPlano.getLimiteInteracoesMensal());
+                empresa.setInteracoesConsumidasCiclo(0L);
+                empresa.setCicloRenovaEm(LocalDateTime.now().plusDays(30));
             }
         }
 
@@ -609,18 +623,26 @@ public class SaasAdminService {
         dto.setCreatedAt(empresa.getCreatedAt());
         dto.setUpdatedAt(empresa.getUpdatedAt());
 
-        long saldo = empresa.getCreditosTokens();
-        long consumidos = empresa.getTokensConsumidos();
-        long totalTokensMovimentados = saldo + consumidos;
-        double pctTokensUsados = totalTokensMovimentados > 0
-                ? ((double) consumidos / totalTokensMovimentados) * 100.0
+        long saldo = empresa.getInteracoesDisponiveis();
+        long usadasCiclo = empresa.getInteracoesConsumidasCiclo();
+        long usadasTotal = empresa.getInteracoesConsumidasTotal();
+        long limiteMensal = empresa.getPlano().getLimiteInteracoesMensal();
+        long consumidosTokens = empresa.getTokensConsumidos();
+        long baseCiclo = Math.max(limiteMensal, saldo + usadasCiclo);
+        double pctInteracoesUsadas = baseCiclo > 0
+                ? Math.min(100.0, ((double) usadasCiclo / baseCiclo) * 100.0)
                 : 0.0;
 
+        dto.setInteracoesDisponiveis(saldo);
+        dto.setInteracoesConsumidasCiclo(usadasCiclo);
+        dto.setInteracoesConsumidasTotal(usadasTotal);
+        dto.setLimiteInteracoesMensal(limiteMensal);
+        dto.setCicloRenovaEm(empresa.getCicloRenovaEm());
         dto.setCreditosTokens(saldo);
-        dto.setTokensConsumidos(consumidos);
+        dto.setTokensConsumidos(consumidosTokens);
         dto.setCreditosInseridosAdmin(creditosInseridosAdmin);
-        dto.setPercentualTokensUsados(Math.round(pctTokensUsados * 10.0) / 10.0);
-        dto.setAlertaCreditoBaixo(saldo <= LIMIAR_CREDITO_BAIXO_TOKENS || pctTokensUsados >= LIMIAR_CREDITO_BAIXO_PERCENT);
+        dto.setPercentualTokensUsados(Math.round(pctInteracoesUsadas * 10.0) / 10.0);
+        dto.setAlertaCreditoBaixo(saldo <= LIMIAR_INTERACOES_BAIXO || pctInteracoesUsadas >= LIMIAR_CREDITO_BAIXO_PERCENT);
 
         int maxArquivos = Math.max(1, empresa.getMaxArquivosPermitidos());
         long limiteBytes = Math.max(1L, empresa.getLimiteArmazenamentoBytes());

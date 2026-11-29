@@ -30,6 +30,9 @@ public class Usuario {
 	@Column(nullable = false)
 	private boolean status = true;
 
+	@Column(name = "email_verificado", nullable = false, columnDefinition = "boolean not null default true")
+	private boolean emailVerificado = true;
+
 	@Column(name = "created_at", updatable = false)
 	private LocalDateTime createdAt = LocalDateTime.now();
 
@@ -94,6 +97,14 @@ public class Usuario {
 
 	public void setStatus(boolean status) {
 		this.status = status;
+	}
+
+	public boolean isEmailVerificado() {
+		return emailVerificado;
+	}
+
+	public void setEmailVerificado(boolean emailVerificado) {
+		this.emailVerificado = emailVerificado;
 	}
 
 	public LocalDateTime getCreatedAt() {

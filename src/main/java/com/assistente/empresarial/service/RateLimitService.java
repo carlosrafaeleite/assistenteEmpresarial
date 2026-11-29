@@ -30,8 +30,12 @@ public class RateLimitService {
     @Value("${app.widget.max-requests-per-minute:60}")
     private int maxWidgetRequestsPerMinute = 60;
 
+    @Value("${app.auth.max-login-attempts-per-minute:10}")
+    private int maxLoginAttemptsPerMinute = 10;
+
     private final Map<String, Deque<Long>> questionWindows = new ConcurrentHashMap<>();
     private final Map<String, Deque<Long>> publicEndpointWindows = new ConcurrentHashMap<>();
+    private final Map<String, Deque<Long>> authLoginWindows = new ConcurrentHashMap<>();
 
     public RateLimitService() {
     }
@@ -81,6 +85,18 @@ public class RateLimitService {
         );
     }
 
+    /**
+     * Proteção contra ataques de força bruta no endpoint de autenticação (/api/auth/login).
+     */
+    public void verificarLimiteLogin(String clientIpOrEmail) {
+        verificarTaxaPorMinuto(
+                authLoginWindows,
+                normalizarChave(clientIpOrEmail),
+                maxLoginAttemptsPerMinute,
+                "Muitas tentativas de login em sequência. Aguarde 1 minuto antes de tentar novamente."
+        );
+    }
+
     private void verificarTaxaPorMinuto(Map<String, Deque<Long>> store, String key, int maxAllowed, String errorMsg) {
         long now = System.currentTimeMillis();
         Deque<Long> timestamps = store.computeIfAbsent(key, k -> new ConcurrentLinkedDeque<>());
@@ -119,5 +135,6 @@ public class RateLimitService {
     public void limparTudo() {
         questionWindows.clear();
         publicEndpointWindows.clear();
+        authLoginWindows.clear();
     }
 }

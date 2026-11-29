@@ -1,5 +1,6 @@
 package com.assistente.empresarial.service.llm;
 
+import com.assistente.empresarial.enuns.LlmProvider;
 import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ChatMessage;
@@ -18,6 +19,10 @@ public class DynamicChatLanguageModel implements ChatLanguageModel {
 
     public DynamicChatLanguageModel(LlmRouterService routerService) {
         this.routerService = routerService;
+    }
+
+    public LlmProvider getActiveProvider() {
+        return routerService != null ? routerService.getActiveService().getProvider() : null;
     }
 
     @Override

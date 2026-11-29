@@ -35,6 +35,15 @@ public class Conversa {
     @Column(nullable = false)
     private StatusConversa status = StatusConversa.BOT;
 
+    @Column(name = "chatwoot_conversation_id")
+    private Long chatwootConversationId;
+
+    @Column(name = "chatwoot_historico_enviado", nullable = false, columnDefinition = "boolean default false")
+    private Boolean chatwootHistoricoEnviado = false;
+
+    @Column(name = "resumo_transbordo", columnDefinition = "TEXT")
+    private String resumoTransbordo;
+
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt = LocalDateTime.now();
 
@@ -106,6 +115,30 @@ public class Conversa {
 
     public void setStatus(StatusConversa status) {
         this.status = status;
+    }
+
+    public Long getChatwootConversationId() {
+        return chatwootConversationId;
+    }
+
+    public void setChatwootConversationId(Long chatwootConversationId) {
+        this.chatwootConversationId = chatwootConversationId;
+    }
+
+    public boolean isChatwootHistoricoEnviado() {
+        return Boolean.TRUE.equals(chatwootHistoricoEnviado);
+    }
+
+    public void setChatwootHistoricoEnviado(boolean chatwootHistoricoEnviado) {
+        this.chatwootHistoricoEnviado = chatwootHistoricoEnviado;
+    }
+
+    public String getResumoTransbordo() {
+        return resumoTransbordo;
+    }
+
+    public void setResumoTransbordo(String resumoTransbordo) {
+        this.resumoTransbordo = resumoTransbordo;
     }
 
     public LocalDateTime getCreatedAt() {

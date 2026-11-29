@@ -6,6 +6,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.util.Collections;
+import java.util.Map;
 import java.util.Optional;
 
 @Service
@@ -20,6 +22,10 @@ public class ToolExecutionEngine {
     }
 
     public ToolExecutionResultMessage execute(ToolExecutionRequest request) {
+        return execute(request, Collections.emptyMap());
+    }
+
+    public ToolExecutionResultMessage execute(ToolExecutionRequest request, Map<String, EnterpriseTool> scopedTools) {
         String toolName = request.name();
         String arguments = request.arguments();
         log.info("Executando ferramenta corporativa '{}' com argumentos: {}", toolName, arguments);
@@ -28,12 +34,17 @@ public class ToolExecutionEngine {
         String result;
 
         try {
-            Optional<EnterpriseTool> toolOpt = registry.findByName(toolName);
-            if (toolOpt.isPresent()) {
-                result = toolOpt.get().execute(arguments);
+            EnterpriseTool scopedTool = scopedTools != null ? scopedTools.get(toolName) : null;
+            if (scopedTool != null) {
+                result = scopedTool.execute(arguments);
             } else {
-                result = "Erro: Ferramenta desconhecida '" + toolName + "'.";
-                log.warn(result);
+                Optional<EnterpriseTool> toolOpt = registry.findByName(toolName);
+                if (toolOpt.isPresent()) {
+                    result = toolOpt.get().execute(arguments);
+                } else {
+                    result = "Erro: Ferramenta desconhecida '" + toolName + "'.";
+                    log.warn(result);
+                }
             }
         } catch (Exception e) {
             result = "Erro ao executar a ferramenta '" + toolName + "': " + e.getMessage();

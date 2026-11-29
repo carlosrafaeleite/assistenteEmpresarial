@@ -31,6 +31,10 @@ public class AssistenteRequestDTO {
 
 	private ModoIdentificacaoChat modoIdentificacao;
 
+	private Boolean agendaAtiva;
+
+	private String fusoHorario;
+
 	public AssistenteRequestDTO() {}
 
 	public String getNome() {
@@ -127,5 +131,21 @@ public class AssistenteRequestDTO {
 
 	public void setModoIdentificacao(ModoIdentificacaoChat modoIdentificacao) {
 		this.modoIdentificacao = modoIdentificacao;
+	}
+
+	public Boolean getAgendaAtiva() {
+		return agendaAtiva;
+	}
+
+	public void setAgendaAtiva(Boolean agendaAtiva) {
+		this.agendaAtiva = agendaAtiva;
+	}
+
+	public String getFusoHorario() {
+		return fusoHorario;
+	}
+
+	public void setFusoHorario(String fusoHorario) {
+		this.fusoHorario = fusoHorario;
 	}
 }

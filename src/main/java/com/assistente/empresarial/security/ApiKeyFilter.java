@@ -40,7 +40,8 @@ public class ApiKeyFilter extends OncePerRequestFilter {
 
         if (path.startsWith("/api/empresas/registrar")
                 || path.startsWith("/api/auth/")
-                || path.startsWith("/api/publico/chat/")) {
+                || path.startsWith("/api/publico/chat/")
+                || path.startsWith("/api/webhooks/chatwoot/")) {
 
             filterChain.doFilter(request, response);
             return;

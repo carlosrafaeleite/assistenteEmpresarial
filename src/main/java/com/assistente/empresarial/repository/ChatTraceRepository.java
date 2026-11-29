@@ -9,8 +9,10 @@ import org.springframework.stereotype.Repository;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedDeque;
 
 /**
@@ -83,5 +85,59 @@ public class ChatTraceRepository {
             }
         }
         return traceBuffer;
+    }
+
+    public List<ChatTrace> findRecentByEmpresaId(UUID empresaId, int limit) {
+        if (empresaId == null) {
+            return Collections.emptyList();
+        }
+        int max = limit > 0 ? limit : 50;
+        if (jpaRepository != null) {
+            try {
+                List<ChatTrace> fromDb = jpaRepository.findByEmpresaIdOrderByTimestampDesc(empresaId, PageRequest.of(0, max));
+                if (fromDb != null && !fromDb.isEmpty()) {
+                    return fromDb;
+                }
+            } catch (Exception e) {
+                log.debug("Fallback para buffer em memória ao consultar traces da empresa {}: {}", empresaId, e.getMessage());
+            }
+        }
+        List<ChatTrace> list = new ArrayList<>();
+        for (ChatTrace t : traceBuffer) {
+            if (empresaId.equals(t.getEmpresaId())) {
+                list.add(t);
+                if (list.size() >= max) break;
+            }
+        }
+        return list;
+    }
+
+    public List<ChatTrace> findAllByEmpresaId(UUID empresaId) {
+        return findRecentByEmpresaId(empresaId, MAX_TRACES_HISTORY);
+    }
+
+    public List<ChatTrace> findByPeriod(UUID empresaId, java.time.LocalDateTime inicio, java.time.LocalDateTime fim) {
+        if (jpaRepository != null) {
+            try {
+                List<ChatTrace> fromDb = (empresaId != null)
+                        ? jpaRepository.findByEmpresaIdAndTimestampBetweenOrderByTimestampAsc(empresaId, inicio, fim)
+                        : jpaRepository.findByTimestampBetweenOrderByTimestampAsc(inicio, fim);
+                if (fromDb != null && !fromDb.isEmpty()) {
+                    return fromDb;
+                }
+            } catch (Exception e) {
+                log.debug("Fallback para buffer em memória ao consultar traces por período: {}", e.getMessage());
+            }
+        }
+        List<ChatTrace> result = new ArrayList<>();
+        for (ChatTrace t : traceBuffer) {
+            if (t.getTimestamp() == null) continue;
+            if (empresaId != null && !empresaId.equals(t.getEmpresaId())) continue;
+            if (!t.getTimestamp().isBefore(inicio) && !t.getTimestamp().isAfter(fim)) {
+                result.add(t);
+            }
+        }
+        result.sort(java.util.Comparator.comparing(ChatTrace::getTimestamp));
+        return result;
     }
 }

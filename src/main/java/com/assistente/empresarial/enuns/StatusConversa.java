@@ -5,5 +5,6 @@ public enum StatusConversa {
     AGUARDANDO_HUMANO,
     COM_HUMANO,
     EM_ATENDIMENTO_HUMANO,
+    TRANSFERIDO_WHATSAPP,
     FINALIZADA
 }

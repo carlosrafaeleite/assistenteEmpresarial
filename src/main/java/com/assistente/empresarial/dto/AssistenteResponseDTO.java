@@ -22,6 +22,23 @@ public class AssistenteResponseDTO {
 	private String slug;
 	private boolean protegidoPorSenha;
 	private ModoIdentificacaoChat modoIdentificacao;
+	private boolean agendaAtiva;
+	private String fusoHorario;
+	private boolean googleConectado;
+	private String googleEmailConectado;
+	private LocalDateTime googleTokenExpiraEm;
+	private String whatsappTransbordo;
+	private boolean whatsappAtivo;
+	private String telegramChatId;
+	private boolean telegramAtivo;
+	private boolean telegramBotConfigurado;
+	private String chatwootUrl;
+	private String chatwootAccountId;
+	private String chatwootInboxId;
+	private String chatwootTeamId;
+	private boolean chatwootAtivo;
+	private boolean chatwootTokenConfigurado;
+	private String chatwootWebhookUrl;
 
 	public AssistenteResponseDTO() {}
 
@@ -136,5 +153,141 @@ public class AssistenteResponseDTO {
 
 	public void setModoIdentificacao(ModoIdentificacaoChat modoIdentificacao) {
 		this.modoIdentificacao = modoIdentificacao;
+	}
+
+	public boolean isAgendaAtiva() {
+		return agendaAtiva;
+	}
+
+	public void setAgendaAtiva(boolean agendaAtiva) {
+		this.agendaAtiva = agendaAtiva;
+	}
+
+	public String getFusoHorario() {
+		return fusoHorario;
+	}
+
+	public void setFusoHorario(String fusoHorario) {
+		this.fusoHorario = fusoHorario;
+	}
+
+	public boolean isGoogleConectado() {
+		return googleConectado;
+	}
+
+	public void setGoogleConectado(boolean googleConectado) {
+		this.googleConectado = googleConectado;
+	}
+
+	public String getGoogleEmailConectado() {
+		return googleEmailConectado;
+	}
+
+	public void setGoogleEmailConectado(String googleEmailConectado) {
+		this.googleEmailConectado = googleEmailConectado;
+	}
+
+	public LocalDateTime getGoogleTokenExpiraEm() {
+		return googleTokenExpiraEm;
+	}
+
+	public void setGoogleTokenExpiraEm(LocalDateTime googleTokenExpiraEm) {
+		this.googleTokenExpiraEm = googleTokenExpiraEm;
+	}
+
+	public String getWhatsappTransbordo() {
+		return whatsappTransbordo;
+	}
+
+	public void setWhatsappTransbordo(String whatsappTransbordo) {
+		this.whatsappTransbordo = whatsappTransbordo;
+	}
+
+	public boolean isWhatsappAtivo() {
+		return whatsappAtivo;
+	}
+
+	public void setWhatsappAtivo(boolean whatsappAtivo) {
+		this.whatsappAtivo = whatsappAtivo;
+	}
+
+	public String getTelegramChatId() {
+		return telegramChatId;
+	}
+
+	public void setTelegramChatId(String telegramChatId) {
+		this.telegramChatId = telegramChatId;
+	}
+
+	public boolean isTelegramAtivo() {
+		return telegramAtivo;
+	}
+
+	public void setTelegramAtivo(boolean telegramAtivo) {
+		this.telegramAtivo = telegramAtivo;
+	}
+
+	public boolean isTelegramBotConfigurado() {
+		return telegramBotConfigurado;
+	}
+
+	public void setTelegramBotConfigurado(boolean telegramBotConfigurado) {
+		this.telegramBotConfigurado = telegramBotConfigurado;
+	}
+
+	public String getChatwootUrl() {
+		return chatwootUrl;
+	}
+
+	public void setChatwootUrl(String chatwootUrl) {
+		this.chatwootUrl = chatwootUrl;
+	}
+
+	public String getChatwootAccountId() {
+		return chatwootAccountId;
+	}
+
+	public void setChatwootAccountId(String chatwootAccountId) {
+		this.chatwootAccountId = chatwootAccountId;
+	}
+
+	public String getChatwootInboxId() {
+		return chatwootInboxId;
+	}
+
+	public void setChatwootInboxId(String chatwootInboxId) {
+		this.chatwootInboxId = chatwootInboxId;
+	}
+
+	public String getChatwootTeamId() {
+		return chatwootTeamId;
+	}
+
+	public void setChatwootTeamId(String chatwootTeamId) {
+		this.chatwootTeamId = chatwootTeamId;
+	}
+
+	public boolean isChatwootAtivo() {
+		return chatwootAtivo;
+	}
+
+	public void setChatwootAtivo(boolean chatwootAtivo) {
+		this.chatwootAtivo = chatwootAtivo;
+	}
+
+	public boolean isChatwootTokenConfigurado() {
+		return chatwootTokenConfigurado;
+	}
+
+	public void setChatwootTokenConfigurado(boolean chatwootTokenConfigurado) {
+		this.chatwootTokenConfigurado = chatwootTokenConfigurado;
+	}
+
+	public String getChatwootWebhookUrl() {
+		return chatwootWebhookUrl;
+	}
+
+	public void setChatwootWebhookUrl(String chatwootWebhookUrl) {
+		this.chatwootWebhookUrl = chatwootWebhookUrl;
 	}
 }

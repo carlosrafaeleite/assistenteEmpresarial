@@ -59,6 +59,7 @@ public class OpenAiChatService implements LlmChatService {
                             .apiKey(apiKey.trim())
                             .modelName(chatModelName)
                             .temperature(temperature != null ? temperature : 0.3)
+                            .maxRetries(1)
                             .timeout(Duration.ofSeconds(timeoutSeconds != null ? timeoutSeconds : 60))
                             .build();
                 }

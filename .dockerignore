@@ -1,0 +1,12 @@
+.git
+.gitignore
+.idea
+.vscode
+target
+uploads
+*.sql
+*.log
+.env
+.env.*
+!.env.example
+README.md

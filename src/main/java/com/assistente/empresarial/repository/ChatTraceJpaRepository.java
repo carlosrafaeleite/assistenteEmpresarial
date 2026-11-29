@@ -14,6 +14,8 @@ public interface ChatTraceJpaRepository extends JpaRepository<ChatTrace, String>
 
     List<ChatTrace> findAllByOrderByTimestampDesc(Pageable pageable);
 
+    List<ChatTrace> findByEmpresaIdOrderByTimestampDesc(UUID empresaId, Pageable pageable);
+
     List<ChatTrace> findByTimestampBetweenOrderByTimestampAsc(LocalDateTime inicio, LocalDateTime fim);
 
     List<ChatTrace> findByEmpresaIdAndTimestampBetweenOrderByTimestampAsc(

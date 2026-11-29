@@ -156,7 +156,7 @@ class EnterpriseProductionCriteriaTest {
     }
 
     @Test
-    @DisplayName("[Item 1 & 3] Plano EMPRESARIAL: Deve permitir até 5 arquivos e limite de 50MB, bloqueando o 6º arquivo")
+    @DisplayName("[Item 1 & 3] Planos START, PROFISSIONAL e EMPRESARIAL: Devem respeitar limites de arquivos e armazenamento")
     void deveRespeitarLimitesDoPlanoEmpresarial() {
         Empresa empresaEmpresarial = new Empresa();
         empresaEmpresarial.setId(empresaId);
@@ -164,25 +164,32 @@ class EnterpriseProductionCriteriaTest {
 
         when(empresaRepository.findById(empresaId)).thenReturn(Optional.of(empresaEmpresarial));
 
-        // Simula 5 arquivos já existentes (10MB cada = 50MB)
-        List<Documento> cincoDocs = new ArrayList<>();
-        for (int i = 1; i <= 5; i++) {
+        // Simula 30 arquivos já existentes no plano EMPRESARIAL
+        List<Documento> trintaDocs = new ArrayList<>();
+        for (int i = 1; i <= 30; i++) {
             Documento d = new Documento();
             d.setId(UUID.randomUUID());
             d.setEmpresaId(empresaId);
             d.setNomeOriginal("doc" + i + ".pdf");
             d.setTamanhoBytes(5 * 1024 * 1024);
-            cincoDocs.add(d);
+            trintaDocs.add(d);
         }
-        when(documentoRepository.findByEmpresaId(empresaId)).thenReturn(cincoDocs);
+        when(documentoRepository.findByEmpresaId(empresaId)).thenReturn(trintaDocs);
 
-        MockMultipartFile sextoArquivo = new MockMultipartFile(
-                "file", "doc6.txt", "text/plain", "Sexto arquivo".getBytes(StandardCharsets.UTF_8));
+        MockMultipartFile trigesimoPrimeiro = new MockMultipartFile(
+                "file", "doc31.txt", "text/plain", "Arquivo extra".getBytes(StandardCharsets.UTF_8));
 
         BusinessException ex = assertThrows(BusinessException.class, () ->
-                documentoService.fazerUploadEProcessar(sextoArquivo, assistenteId));
+                documentoService.fazerUploadEProcessar(trigesimoPrimeiro, assistenteId));
         assertTrue(ex.getMessage().contains("EMPRESARIAL"));
-        assertTrue(ex.getMessage().contains("5 arquivos"));
+        assertTrue(ex.getMessage().contains("30 arquivos"));
+
+        // Verifica também os limites dos planos START (3 arquivos) e PROFISSIONAL (10 arquivos)
+        assertEquals(3, PlanoEmpresa.START.getMaxArquivos());
+        assertEquals(1_000L, PlanoEmpresa.START.getLimiteInteracoesMensal());
+        assertEquals(10, PlanoEmpresa.PROFISSIONAL.getMaxArquivos());
+        assertEquals(3_000L, PlanoEmpresa.PROFISSIONAL.getLimiteInteracoesMensal());
+        assertEquals(10_000L, PlanoEmpresa.EMPRESARIAL.getLimiteInteracoesMensal());
     }
 
     @Test
@@ -310,17 +317,25 @@ class EnterpriseProductionCriteriaTest {
 
         assertNotNull(response);
         assertTrue(response.getResposta().contains("5.499,00"));
-        assertTrue(empresa.getTokensConsumidos() > 0, "Deve registrar tokens consumidos na conversa do chat");
-        assertTrue(empresa.getCreditosTokens() < 1000L, "Deve descontar créditos do saldo da empresa após resposta no chat");
+        assertTrue(empresa.getTokensConsumidos() > 0, "Deve registrar tokens reais na telemetria interna da conversa");
+        assertEquals(999L, empresa.getInteracoesDisponiveis(), "Deve descontar exatamente 1 interação por resposta da IA no chat");
+        assertEquals(1L, empresa.getInteracoesConsumidasCiclo(), "Deve contabilizar 1 interação usada no ciclo mensal");
 
-        // Se o saldo zerar, deve bloquear novas chamadas à LLM
-        empresa.setCreditosTokens(0L);
+        // Se o saldo de interações zerar, deve bloquear novas chamadas à LLM
+        empresa.setInteracoesDisponiveis(0L);
         ChatRequestDTO novaPergunta = new ChatRequestDTO();
         novaPergunta.setClienteIdentificador("cliente-xyz");
         novaPergunta.setMensagem("E qual o prazo de entrega para São Paulo?");
 
         assertThrows(BusinessException.class, () ->
                 chatService.responderPublico("loja-teste", "padrao", novaPergunta));
+
+        // Se o ciclo mensal vencer, deve renovar automaticamente a franquia do plano
+        empresa.setPlano(PlanoEmpresa.PROFISSIONAL);
+        empresa.setCicloRenovaEm(java.time.LocalDateTime.now().minusDays(1));
+        assertTrue(empresa.verificarERenovarCicloSeVencido());
+        assertEquals(3_000L, empresa.getInteracoesDisponiveis());
+        assertEquals(0L, empresa.getInteracoesConsumidasCiclo());
     }
 
     @Test

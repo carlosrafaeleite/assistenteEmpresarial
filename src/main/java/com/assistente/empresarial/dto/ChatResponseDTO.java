@@ -11,6 +11,9 @@ public class ChatResponseDTO {
     private List<String> fontes;
     private boolean transbordoHumano;
     private StatusConversa status;
+    private boolean transbordoWhatsapp;
+    private String whatsappUrl;
+    private String resumoAtendimento;
 
     public ChatResponseDTO() {
     }
@@ -61,5 +64,29 @@ public class ChatResponseDTO {
 
     public void setStatus(StatusConversa status) {
         this.status = status;
+    }
+
+    public boolean isTransbordoWhatsapp() {
+        return transbordoWhatsapp;
+    }
+
+    public void setTransbordoWhatsapp(boolean transbordoWhatsapp) {
+        this.transbordoWhatsapp = transbordoWhatsapp;
+    }
+
+    public String getWhatsappUrl() {
+        return whatsappUrl;
+    }
+
+    public void setWhatsappUrl(String whatsappUrl) {
+        this.whatsappUrl = whatsappUrl;
+    }
+
+    public String getResumoAtendimento() {
+        return resumoAtendimento;
+    }
+
+    public void setResumoAtendimento(String resumoAtendimento) {
+        this.resumoAtendimento = resumoAtendimento;
     }
 }

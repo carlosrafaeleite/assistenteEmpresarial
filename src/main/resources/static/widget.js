@@ -8,12 +8,15 @@
     return;
   }
 
+  const assistenteSlug = currentScript.getAttribute('data-assistente') || 'padrao';
   const scriptSrc = currentScript.src;
-  const apiBase = currentScript.getAttribute('data-api-base') || 
-                  (scriptSrc ? new URL(scriptSrc).origin : window.location.origin);
+  const apiBase = (currentScript.getAttribute('data-api-base') ||
+                  (scriptSrc ? new URL(scriptSrc).origin : window.location.origin)).replace(/\/+$/, '');
+  const privacyUrl = currentScript.getAttribute('data-privacy-url') || '';
 
-  let conversaId = sessionStorage.getItem('ai_widget_conversa_' + slug) || null;
-  let senhaAcesso = currentScript.getAttribute('data-senha') || sessionStorage.getItem('ai_widget_senha_' + slug) || null;
+  const storageKeyPrefix = slug + '_' + assistenteSlug;
+  let conversaId = sessionStorage.getItem('ai_widget_conversa_' + storageKeyPrefix) || null;
+  let senhaAcesso = currentScript.getAttribute('data-senha') || sessionStorage.getItem('ai_widget_senha_' + storageKeyPrefix) || null;
   let isSending = false;
   let config = {
     corPrimaria: '#2563EB',
@@ -23,8 +26,12 @@
     protegidoPorSenha: false
   };
 
+  function sanitizeColor(color, fallback) {
+    return (typeof color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(color.trim())) ? color.trim() : fallback;
+  }
+
   // Carrega configuração pública da empresa/assistente
-  fetch(`${apiBase}/api/publico/chat/${slug}/config`)
+  fetch(`${apiBase}/api/publico/chat/${encodeURIComponent(slug)}/${encodeURIComponent(assistenteSlug)}/config`)
     .then(res => res.ok ? res.json() : Promise.reject('Configuração indisponível'))
     .then(data => {
       config = { ...config, ...data };
@@ -36,20 +43,39 @@
     });
 
   function initWidget() {
+    if (document.getElementById('aifast-widget-host')) return;
+
+    const corPrimaria = sanitizeColor(config.corPrimaria, '#2563EB');
+
+    // Encapsulamento completo em Shadow DOM para isolamento de CSS (evita conflitos com Tailwind/Bootstrap do site)
+    const host = document.createElement('div');
+    host.id = 'aifast-widget-host';
+    host.style.all = 'initial';
+    document.body.appendChild(host);
+
+    const shadow = host.attachShadow({ mode: 'open' });
+
     const style = document.createElement('style');
-    style.innerHTML = `
+    style.textContent = `
+      :host {
+        all: initial;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      }
+      *, *::before, *::after {
+        box-sizing: border-box;
+      }
       #ai-chat-widget-root {
         position: fixed;
         bottom: 24px;
         right: 24px;
-        z-index: 999999;
+        z-index: 2147483000;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       }
       #ai-chat-btn {
         width: 60px;
         height: 60px;
         border-radius: 50%;
-        background-color: ${config.corPrimaria};
+        background-color: ${corPrimaria};
         box-shadow: 0 4px 16px rgba(0,0,0,0.22);
         cursor: pointer;
         display: flex;
@@ -80,7 +106,7 @@
         border: 1px solid rgba(0,0,0,0.06);
       }
       #ai-chat-header {
-        background: ${config.corPrimaria};
+        background: ${corPrimaria};
         color: #ffffff;
         padding: 16px 20px;
         display: flex;
@@ -145,7 +171,7 @@
       }
       .ai-msg-user {
         align-self: flex-end;
-        background: ${config.corPrimaria};
+        background: ${corPrimaria};
         color: #ffffff;
         border-bottom-right-radius: 4px;
       }
@@ -167,18 +193,6 @@
         border-radius: 4px;
         font-family: monospace;
         font-size: 10px;
-      }
-      .ai-tool-pill {
-        align-self: flex-start;
-        background: #fef3c7;
-        color: #92400e;
-        border: 1px solid #fde68a;
-        padding: 4px 10px;
-        border-radius: 12px;
-        font-size: 11.5px;
-        display: flex;
-        align-items: center;
-        gap: 6px;
       }
       .ai-typing {
         font-size: 12px;
@@ -216,16 +230,17 @@
         padding: 10px 16px;
         outline: none;
         font-size: 13.5px;
+        color: #0f172a;
         transition: border-color 0.15s, box-shadow 0.15s;
         background: #f8fafc;
       }
       #ai-chat-input:focus {
-        border-color: ${config.corPrimaria};
+        border-color: ${corPrimaria};
         background: #ffffff;
         box-shadow: 0 0 0 3px rgba(37,99,235,0.12);
       }
       #ai-chat-send {
-        background: ${config.corPrimaria};
+        background: ${corPrimaria};
         color: #fff;
         border: none;
         border-radius: 50%;
@@ -242,35 +257,39 @@
         cursor: not-allowed;
       }
       #ai-chat-footer {
-        padding: 4px 12px 8px;
+        padding: 5px 12px 8px;
         text-align: center;
         background: #ffffff;
         font-size: 10px;
-        color: #94a3b8;
-        font-family: monospace;
+        color: #64748b;
+        line-height: 1.4;
+      }
+      #ai-chat-footer a {
+        color: ${corPrimaria};
+        text-decoration: underline;
       }
     `;
-    document.head.appendChild(style);
+    shadow.appendChild(style);
 
     const root = document.createElement('div');
     root.id = 'ai-chat-widget-root';
     root.innerHTML = `
-      <div id="ai-chat-box">
+      <div id="ai-chat-box" role="dialog" aria-label="Chat de Atendimento">
         <div id="ai-chat-header">
           <div id="ai-chat-header-info">
-            <span id="ai-chat-header-title">${config.assistenteNome}</span>
-            <span id="ai-chat-header-subtitle">Online • Streaming & RAG Ativos</span>
+            <span id="ai-chat-header-title"></span>
+            <span id="ai-chat-header-subtitle">Online • Atendimento Inteligente</span>
           </div>
-          <button id="ai-chat-close">&times;</button>
+          <button id="ai-chat-close" aria-label="Fechar chat">&times;</button>
         </div>
         <div id="ai-chat-messages">
-          <div class="ai-msg ai-msg-bot">${config.mensagemBoasVindas}</div>
+          <div id="ai-welcome-msg" class="ai-msg ai-msg-bot"></div>
         </div>
         <div id="ai-chat-input-bar">
           <input type="text" id="ai-chat-input" placeholder="Digite sua mensagem..." autocomplete="off"/>
           <button id="ai-chat-send" aria-label="Enviar">&#10148;</button>
         </div>
-        <div id="ai-chat-footer">🛡️ Guardrails PII • Streaming SSE</div>
+        <div id="ai-chat-footer"></div>
       </div>
       <button id="ai-chat-btn" aria-label="Abrir Chat Inteligente">
         <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -278,14 +297,66 @@
         </svg>
       </button>
     `;
-    document.body.appendChild(root);
+    shadow.appendChild(root);
 
-    const box = document.getElementById('ai-chat-box');
-    const btn = document.getElementById('ai-chat-btn');
-    const close = document.getElementById('ai-chat-close');
-    const input = document.getElementById('ai-chat-input');
-    const send = document.getElementById('ai-chat-send');
-    const messages = document.getElementById('ai-chat-messages');
+    // Preenchimento seguro via textContent (prevenção total contra XSS)
+    const titleEl = shadow.getElementById('ai-chat-header-title');
+    const welcomeEl = shadow.getElementById('ai-welcome-msg');
+    const footerEl = shadow.getElementById('ai-chat-footer');
+    titleEl.textContent = config.assistenteNome || 'Suporte IA';
+    welcomeEl.textContent = config.mensagemBoasVindas || 'Olá! Como posso ajudar você hoje?';
+
+    footerEl.textContent = 'Protegido por LGPD e Guardrails PII • ';
+    if (privacyUrl && /^https?:\/\//i.test(privacyUrl)) {
+      const link = document.createElement('a');
+      link.href = privacyUrl;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = 'Política de Privacidade';
+      footerEl.appendChild(link);
+    } else {
+      const span = document.createElement('span');
+      span.textContent = 'Ao conversar, seus dados são tratados apenas para atendimento.';
+      footerEl.appendChild(span);
+    }
+
+    const box = shadow.getElementById('ai-chat-box');
+    const btn = shadow.getElementById('ai-chat-btn');
+    const close = shadow.getElementById('ai-chat-close');
+    const input = shadow.getElementById('ai-chat-input');
+    const send = shadow.getElementById('ai-chat-send');
+    const messages = shadow.getElementById('ai-chat-messages');
+
+    let handoffEventSource = null;
+    let connectedConversaId = null;
+
+    function conectarEventosHumano(idConversa) {
+      if (!idConversa || connectedConversaId === idConversa || typeof EventSource === 'undefined') return;
+      if (handoffEventSource) {
+        try { handoffEventSource.close(); } catch (e) {}
+      }
+      connectedConversaId = idConversa;
+      try {
+        handoffEventSource = new EventSource(`${apiBase}/api/publico/chat/conversa/${encodeURIComponent(idConversa)}/eventos`);
+        const onHumanEvent = (evt) => {
+          try {
+            const data = JSON.parse(evt.data);
+            if (data && data.mensagem) {
+              appendMessage('bot', data.mensagem);
+            }
+          } catch (e) {}
+        };
+        handoffEventSource.addEventListener('RESPOSTA_ATENDENTE', onHumanEvent);
+        handoffEventSource.addEventListener('ATENDIMENTO_ASSUMIDO', onHumanEvent);
+        handoffEventSource.addEventListener('ATENDIMENTO_ENCERRADO', onHumanEvent);
+      } catch (e) {
+        console.warn('[AI Widget] Falha ao conectar canal de atendimento humano SSE:', e);
+      }
+    }
+
+    if (conversaId) {
+      conectarEventosHumano(conversaId);
+    }
 
     btn.onclick = () => {
       const isVisible = box.style.display === 'flex';
@@ -304,7 +375,7 @@
       if (config.protegidoPorSenha && !senhaAcesso) {
         senhaAcesso = window.prompt('Este assistente é confidencial e requer uma senha de acesso:');
         if (senhaAcesso) {
-          sessionStorage.setItem('ai_widget_senha_' + slug, senhaAcesso);
+          sessionStorage.setItem('ai_widget_senha_' + storageKeyPrefix, senhaAcesso);
         } else {
           return;
         }
@@ -314,13 +385,19 @@
       isSending = true;
       send.disabled = true;
 
-      // Adiciona mensagem do usuário
       appendMessage('user', text);
 
-      // Adiciona elemento temporário de digitação
       const typingEl = document.createElement('div');
       typingEl.className = 'ai-typing';
-      typingEl.innerHTML = '<div class="ai-dot"></div><div class="ai-dot"></div><div class="ai-dot"></div><span style="margin-left:4px">Analisando documentos...</span>';
+      for (let i = 0; i < 3; i++) {
+        const dot = document.createElement('div');
+        dot.className = 'ai-dot';
+        typingEl.appendChild(dot);
+      }
+      const typingLabel = document.createElement('span');
+      typingLabel.style.marginLeft = '4px';
+      typingLabel.textContent = 'Analisando documentos...';
+      typingEl.appendChild(typingLabel);
       messages.appendChild(typingEl);
       messages.scrollTop = messages.scrollHeight;
 
@@ -330,17 +407,18 @@
         senhaAcesso: senhaAcesso
       };
 
-      // Tenta transmissão em tempo real via SSE
+      const baseChatPath = `${apiBase}/api/publico/chat/${encodeURIComponent(slug)}/${encodeURIComponent(assistenteSlug)}`;
+
       let streamingSuccess = false;
       try {
-        const streamRes = await fetch(`${apiBase}/api/publico/chat/${slug}/stream`, {
+        const streamRes = await fetch(`${baseChatPath}/stream`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
 
         if (streamRes.status === 401) {
-          sessionStorage.removeItem('ai_widget_senha_' + slug);
+          sessionStorage.removeItem('ai_widget_senha_' + storageKeyPrefix);
           senhaAcesso = null;
           typingEl.remove();
           appendMessage('bot', 'Senha de acesso incorreta para este assistente.');
@@ -349,13 +427,20 @@
           return;
         }
 
+        if (streamRes.status === 403) {
+          typingEl.remove();
+          appendMessage('bot', 'Este domínio não está autorizado a utilizar este assistente.');
+          isSending = false;
+          send.disabled = false;
+          return;
+        }
+
         if (streamRes.ok && streamRes.body) {
           typingEl.remove();
 
-          // Cria elemento da mensagem do bot para receber os tokens
           const botMsgEl = document.createElement('div');
           botMsgEl.className = 'ai-msg ai-msg-bot';
-          botMsgEl.innerText = '';
+          botMsgEl.textContent = '';
           messages.appendChild(botMsgEl);
 
           let currentSources = [];
@@ -385,14 +470,15 @@
                 try {
                   const data = JSON.parse(raw);
                   if (currentEvent === 'token' || data.type === 'token') {
-                    botMsgEl.innerText += (data.content || '');
+                    botMsgEl.textContent += (data.content || '');
                     messages.scrollTop = messages.scrollHeight;
                   } else if (currentEvent === 'fontes' || data.type === 'fontes') {
-                    currentSources = data.metadata?.fontes || [];
+                    currentSources = (data.metadata && data.metadata.fontes) ? data.metadata.fontes : [];
                   } else if (currentEvent === 'done' || data.type === 'done') {
-                    if (data.metadata?.conversaId) {
+                    if (data.metadata && data.metadata.conversaId) {
                       conversaId = data.metadata.conversaId;
-                      sessionStorage.setItem('ai_widget_conversa_' + slug, conversaId);
+                      sessionStorage.setItem('ai_widget_conversa_' + storageKeyPrefix, conversaId);
+                      conectarEventosHumano(conversaId);
                     }
                   }
                 } catch (e) {
@@ -402,7 +488,6 @@
             }
           }
 
-          // Anexa fontes caso existam
           if (currentSources.length > 0) {
             renderSources(botMsgEl, currentSources);
           }
@@ -413,10 +498,9 @@
         console.warn('[AI Widget] Streaming indisponível, alternando para fallback REST:', errStream);
       }
 
-      // Se o streaming não funcionou, fallback gracioso para POST padrão
       if (!streamingSuccess) {
         try {
-          const response = await fetch(`${apiBase}/api/publico/chat/${slug}/mensagem`, {
+          const response = await fetch(`${baseChatPath}/mensagem`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
@@ -428,13 +512,16 @@
             const data = await response.json();
             if (data.conversaId) {
               conversaId = data.conversaId;
-              sessionStorage.setItem('ai_widget_conversa_' + slug, conversaId);
+              sessionStorage.setItem('ai_widget_conversa_' + storageKeyPrefix, conversaId);
+              conectarEventosHumano(conversaId);
             }
             appendMessage('bot', data.resposta, data.fontes);
           } else if (response.status === 401) {
-            sessionStorage.removeItem('ai_widget_senha_' + slug);
+            sessionStorage.removeItem('ai_widget_senha_' + storageKeyPrefix);
             senhaAcesso = null;
             appendMessage('bot', 'Senha de acesso incorreta para este assistente.');
+          } else if (response.status === 403) {
+            appendMessage('bot', 'Este domínio não está autorizado a utilizar este assistente.');
           } else {
             appendMessage('bot', 'Desculpe, ocorreu um erro ao obter a resposta. Tente novamente mais tarde.');
           }
@@ -457,7 +544,7 @@
     function appendMessage(sender, text, fontes = []) {
       const msg = document.createElement('div');
       msg.className = `ai-msg ai-msg-${sender}`;
-      msg.innerText = text;
+      msg.textContent = text;
 
       if (fontes && fontes.length > 0) {
         renderSources(msg, fontes);
@@ -470,7 +557,17 @@
     function renderSources(msgElement, fontes) {
       const f = document.createElement('div');
       f.className = 'ai-msg-sources';
-      f.innerHTML = '<span>📚 Fontes:</span> ' + fontes.map(s => `<span class="ai-source-badge">${s}</span>`).join(' ');
+      const label = document.createElement('span');
+      label.textContent = '📚 Fontes:';
+      f.appendChild(label);
+
+      fontes.forEach(s => {
+        const badge = document.createElement('span');
+        badge.className = 'ai-source-badge';
+        badge.textContent = String(s);
+        f.appendChild(badge);
+      });
+
       msgElement.appendChild(f);
       messages.scrollTop = messages.scrollHeight;
     }

@@ -23,9 +23,18 @@ public class AppConfig {
             try (Connection conn = dataSource.getConnection();
                  Statement stmt = conn.createStatement()) {
                 stmt.executeUpdate("UPDATE empresa SET plano = 'SIMPLES' WHERE plano IS NULL");
-                stmt.executeUpdate("UPDATE empresa SET creditos_tokens = 100000 WHERE creditos_tokens IS NULL");
+                stmt.executeUpdate("UPDATE empresa SET interacoes_disponiveis = 100 WHERE interacoes_disponiveis IS NULL");
+                stmt.executeUpdate("UPDATE empresa SET interacoes_consumidas_ciclo = 0 WHERE interacoes_consumidas_ciclo IS NULL");
+                stmt.executeUpdate("UPDATE empresa SET interacoes_consumidas_total = 0 WHERE interacoes_consumidas_total IS NULL");
+                stmt.executeUpdate("UPDATE empresa SET creditos_tokens = interacoes_disponiveis WHERE creditos_tokens IS NULL");
                 stmt.executeUpdate("UPDATE empresa SET tokens_consumidos = 0 WHERE tokens_consumidos IS NULL");
+                stmt.execute("ALTER TABLE IF EXISTS empresa DROP CONSTRAINT IF EXISTS empresa_plano_check");
                 stmt.executeUpdate("UPDATE assistente SET modo_identificacao = 'NOME_CONTATO_OPCIONAL' WHERE modo_identificacao IS NULL");
+                stmt.executeUpdate("UPDATE assistente SET agenda_ativa = FALSE WHERE agenda_ativa IS NULL");
+                stmt.executeUpdate("UPDATE assistente SET fuso_horario = 'America/Sao_Paulo' WHERE fuso_horario IS NULL");
+                stmt.executeUpdate("UPDATE assistente SET whatsapp_ativo = FALSE WHERE whatsapp_ativo IS NULL");
+                stmt.executeUpdate("UPDATE assistente SET telegram_ativo = FALSE WHERE telegram_ativo IS NULL");
+                stmt.executeUpdate("UPDATE assistente SET chatwoot_ativo = FALSE WHERE chatwoot_ativo IS NULL");
                 stmt.execute("ALTER TABLE IF EXISTS conversas DROP CONSTRAINT IF EXISTS conversas_status_check");
             } catch (Exception ignored) {
                 // Ignora caso seja banco em memória de teste ou tabela ainda vazia

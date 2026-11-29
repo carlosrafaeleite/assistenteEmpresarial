@@ -94,7 +94,8 @@ class SaasAdminServiceTest {
         empresaCliente.setSlug("alpha");
         empresaCliente.setStatus(true);
         empresaCliente.setPlano(PlanoEmpresa.SIMPLES);
-        empresaCliente.setCreditosTokens(8_000L);
+        empresaCliente.setInteracoesDisponiveis(10L);
+        empresaCliente.setInteracoesConsumidasCiclo(90L);
         empresaCliente.setTokensConsumidos(92_000L);
         empresaCliente.setLimiteAssistentes(5);
 
@@ -175,7 +176,7 @@ class SaasAdminServiceTest {
 
         SaasCreditoOperacaoRequestDTO req = new SaasCreditoOperacaoRequestDTO();
         req.setOperacao("ADICIONAR");
-        req.setQuantidadeTokens(150_000L);
+        req.setQuantidadeTokens(1_000L);
         req.setMotivo("Recarga contratada via PIX");
 
         Map<String, Object> result = saasAdminService.operarCreditosCliente(empresaCliente.getId(), req);
@@ -183,11 +184,11 @@ class SaasAdminServiceTest {
         ClienteCotaDTO clienteAtualizado = (ClienteCotaDTO) result.get("cliente");
         CreditoTransacaoDTO txDto = (CreditoTransacaoDTO) result.get("transacao");
 
-        assertEquals(158_000L, clienteAtualizado.getCreditosTokens());
+        assertEquals(1_010L, clienteAtualizado.getInteracoesDisponiveis());
         assertEquals(TipoTransacaoCredito.INSERCAO_ADMIN, txDto.getTipo());
-        assertEquals(150_000L, txDto.getQuantidadeTokens());
-        assertEquals(8_000L, txDto.getSaldoAnterior());
-        assertEquals(158_000L, txDto.getSaldoPosterior());
+        assertEquals(1_000L, txDto.getQuantidadeTokens());
+        assertEquals(10L, txDto.getSaldoAnterior());
+        assertEquals(1_010L, txDto.getSaldoPosterior());
         assertEquals("gerenteaifast@gmail.com", txDto.getRealizadoPorEmail());
 
         ArgumentCaptor<CreditoTransacao> captor = ArgumentCaptor.forClass(CreditoTransacao.class);
@@ -287,7 +288,7 @@ class SaasAdminServiceTest {
         assertEquals(PlanoEmpresa.EMPRESARIAL, dto.getPlano());
         assertEquals(15, dto.getLimiteAssistentes());
         assertFalse(dto.isStatus());
-        assertEquals(500_000L, dto.getCreditosTokens());
+        assertEquals(10_000L, dto.getInteracoesDisponiveis());
         verify(creditoTransacaoRepository).save(any(CreditoTransacao.class));
     }
 
@@ -304,7 +305,6 @@ class SaasAdminServiceTest {
                 usuarioRepository,
                 encoder,
                 strictMapper,
-                new SlackWebhookService(),
                 ownerAuthService,
                 creditoTransacaoRepository
         );

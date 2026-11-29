@@ -15,7 +15,7 @@ import java.util.UUID;
 public class LocalStorageService {
 
     // Diretório base na máquina/servidor onde os ficheiros serão guardados
-    private final Path raizUploads = Paths.get("uploads");
+    private final Path raizUploads = Paths.get("uploads").toAbsolutePath().normalize();
 
     public LocalStorageService() {
         try {
@@ -27,14 +27,24 @@ public class LocalStorageService {
 
     public String fazerUpload(UUID empresaId, MultipartFile file) {
         try {
-            // Cria a pasta da empresa caso não exista: uploads-documentos/{empresaId}/
-            Path pastaEmpresa = raizUploads.resolve(empresaId.toString());
+            // Cria a pasta da empresa caso não exista: uploads/{empresaId}/
+            Path pastaEmpresa = raizUploads.resolve(empresaId.toString()).normalize();
+            if (!pastaEmpresa.startsWith(raizUploads)) {
+                throw new SecurityException("Diretório da empresa inválido.");
+            }
             Files.createDirectories(pastaEmpresa);
 
             String nomeOriginal = file.getOriginalFilename();
-            String nomeUnico = UUID.randomUUID() + "_" + (nomeOriginal != null ? nomeOriginal : "arquivo.pdf");
+            String apenasNome = (nomeOriginal != null && !nomeOriginal.isBlank())
+                    ? Paths.get(nomeOriginal).getFileName().toString()
+                    : "arquivo.pdf";
+            String nomeSanitizado = apenasNome.replaceAll("[^a-zA-Z0-9._-]", "_").replaceAll("\\.\\.+", ".");
+            String nomeUnico = UUID.randomUUID() + "_" + nomeSanitizado;
 
-            Path caminhoCompleto = pastaEmpresa.resolve(nomeUnico);
+            Path caminhoCompleto = pastaEmpresa.resolve(nomeUnico).normalize();
+            if (!caminhoCompleto.startsWith(pastaEmpresa)) {
+                throw new SecurityException("Tentativa de path traversal bloqueada.");
+            }
 
             // Copia o ficheiro para o destino
             try (InputStream inputStream = file.getInputStream()) {
@@ -51,7 +61,10 @@ public class LocalStorageService {
 
     public InputStream descarregar(String caminhoRelativo) {
         try {
-            Path caminhoCompleto = raizUploads.resolve(caminhoRelativo);
+            Path caminhoCompleto = raizUploads.resolve(caminhoRelativo).normalize();
+            if (!caminhoCompleto.startsWith(raizUploads)) {
+                throw new SecurityException("Acesso fora do diretório de uploads bloqueado.");
+            }
             return Files.newInputStream(caminhoCompleto);
         } catch (IOException e) {
             throw new RuntimeException("Erro ao ler o ficheiro do disco: " + e.getMessage(), e);
@@ -60,7 +73,10 @@ public class LocalStorageService {
 
     public void excluir(String caminhoRelativo) {
         try {
-            Path caminhoCompleto = raizUploads.resolve(caminhoRelativo);
+            Path caminhoCompleto = raizUploads.resolve(caminhoRelativo).normalize();
+            if (!caminhoCompleto.startsWith(raizUploads)) {
+                throw new SecurityException("Exclusão fora do diretório de uploads bloqueada.");
+            }
             Files.deleteIfExists(caminhoCompleto);
         } catch (IOException e) {
             throw new RuntimeException("Erro ao eliminar o ficheiro do disco: " + e.getMessage(), e);

@@ -27,6 +27,9 @@ public class OllamaChatService implements LlmChatService {
     @Value("${ollama.timeout-seconds:120}")
     private Integer timeoutSeconds;
 
+    @Value("${ollama.num-ctx:4096}")
+    private Integer numCtx;
+
     private volatile ChatLanguageModel chatLanguageModel;
 
     @Override
@@ -49,12 +52,15 @@ public class OllamaChatService implements LlmChatService {
         if (chatLanguageModel == null) {
             synchronized (this) {
                 if (chatLanguageModel == null) {
-                    log.info("Inicializando modelo Ollama local: {} em {} (timeout: {}s)",
-                            chatModelName, ollamaBaseUrl, timeoutSeconds);
+                    int ctx = (numCtx != null && numCtx > 0) ? numCtx : 4096;
+                    log.info("Inicializando modelo Ollama local: {} em {} (timeout: {}s, numCtx: {}, maxRetries: 1)",
+                            chatModelName, ollamaBaseUrl, timeoutSeconds, ctx);
                     chatLanguageModel = OllamaChatModel.builder()
                             .baseUrl(ollamaBaseUrl)
                             .modelName(chatModelName)
                             .temperature(temperature != null ? temperature : 0.3)
+                            .numCtx(ctx)
+                            .maxRetries(1)
                             .timeout(Duration.ofSeconds(timeoutSeconds != null ? timeoutSeconds : 120))
                             .build();
                 }

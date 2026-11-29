@@ -16,7 +16,12 @@ public class ClienteCotaDTO {
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
-    // Cotas de Créditos / Tokens
+    // Cotas de Interações e Telemetria Interna de Tokens
+    private long interacoesDisponiveis;
+    private long interacoesConsumidasCiclo;
+    private long interacoesConsumidasTotal;
+    private long limiteInteracoesMensal;
+    private LocalDateTime cicloRenovaEm;
     private long creditosTokens;
     private long tokensConsumidos;
     private long creditosInseridosAdmin;
@@ -274,5 +279,45 @@ public class ClienteCotaDTO {
 
     public void setUltimaAtividade(LocalDateTime ultimaAtividade) {
         this.ultimaAtividade = ultimaAtividade;
+    }
+
+    public long getInteracoesDisponiveis() {
+        return interacoesDisponiveis;
+    }
+
+    public void setInteracoesDisponiveis(long interacoesDisponiveis) {
+        this.interacoesDisponiveis = interacoesDisponiveis;
+    }
+
+    public long getInteracoesConsumidasCiclo() {
+        return interacoesConsumidasCiclo;
+    }
+
+    public void setInteracoesConsumidasCiclo(long interacoesConsumidasCiclo) {
+        this.interacoesConsumidasCiclo = interacoesConsumidasCiclo;
+    }
+
+    public long getInteracoesConsumidasTotal() {
+        return interacoesConsumidasTotal;
+    }
+
+    public void setInteracoesConsumidasTotal(long interacoesConsumidasTotal) {
+        this.interacoesConsumidasTotal = interacoesConsumidasTotal;
+    }
+
+    public long getLimiteInteracoesMensal() {
+        return limiteInteracoesMensal;
+    }
+
+    public void setLimiteInteracoesMensal(long limiteInteracoesMensal) {
+        this.limiteInteracoesMensal = limiteInteracoesMensal;
+    }
+
+    public LocalDateTime getCicloRenovaEm() {
+        return cicloRenovaEm;
+    }
+
+    public void setCicloRenovaEm(LocalDateTime cicloRenovaEm) {
+        this.cicloRenovaEm = cicloRenovaEm;
     }
 }

@@ -210,11 +210,11 @@ public class DocumentoService {
         if (quantidadeAtual >= maxArquivos) {
             if (plano == PlanoEmpresa.SIMPLES) {
                 throw new BusinessException(
-                        "Limite do plano SIMPLES atingido (máximo de 1 arquivo de até 30 MB por empresa). " +
-                        "Exclua o arquivo atual ou faça upgrade para o plano EMPRESARIAL (até 5 arquivos e 50 MB).");
+                        "Limite do plano SIMPLES atingido (Teste Grátis — máximo de 1 arquivo de até 30 MB por empresa). " +
+                        "Exclua o arquivo atual ou faça upgrade para os planos Start (3 arquivos), Profissional (10 arquivos) ou Empresarial (30 arquivos).");
             } else {
                 throw new BusinessException(String.format(
-                        "Limite do plano %s atingido (máximo de %d arquivos por empresa). Exclua um arquivo antes de enviar outro.",
+                        "Limite do plano %s atingido (máximo de %d arquivos por empresa). Exclua um arquivo ou faça upgrade de plano antes de enviar outro.",
                         plano.name(), maxArquivos));
             }
         }
