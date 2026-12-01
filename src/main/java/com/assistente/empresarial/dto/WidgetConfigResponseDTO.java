@@ -19,6 +19,7 @@ public class WidgetConfigResponseDTO {
     private boolean protegidoPorSenha;
     private ModoIdentificacaoChat modoIdentificacao;
     private boolean whatsappTransbordoAtivo;
+    private boolean catalogoAtivo;
 
     public WidgetConfigResponseDTO() {
     }
@@ -125,5 +126,13 @@ public class WidgetConfigResponseDTO {
 
     public void setWhatsappTransbordoAtivo(boolean whatsappTransbordoAtivo) {
         this.whatsappTransbordoAtivo = whatsappTransbordoAtivo;
+    }
+
+    public boolean isCatalogoAtivo() {
+        return catalogoAtivo;
+    }
+
+    public void setCatalogoAtivo(boolean catalogoAtivo) {
+        this.catalogoAtivo = catalogoAtivo;
     }
 }

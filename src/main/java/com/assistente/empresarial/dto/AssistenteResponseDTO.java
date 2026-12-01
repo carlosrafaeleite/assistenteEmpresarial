@@ -23,6 +23,7 @@ public class AssistenteResponseDTO {
 	private boolean protegidoPorSenha;
 	private ModoIdentificacaoChat modoIdentificacao;
 	private boolean agendaAtiva;
+	private boolean catalogoAtivo;
 	private String fusoHorario;
 	private boolean googleConectado;
 	private String googleEmailConectado;
@@ -161,6 +162,14 @@ public class AssistenteResponseDTO {
 
 	public void setAgendaAtiva(boolean agendaAtiva) {
 		this.agendaAtiva = agendaAtiva;
+	}
+
+	public boolean isCatalogoAtivo() {
+		return catalogoAtivo;
+	}
+
+	public void setCatalogoAtivo(boolean catalogoAtivo) {
+		this.catalogoAtivo = catalogoAtivo;
 	}
 
 	public String getFusoHorario() {

@@ -62,6 +62,9 @@ public class Assistente {
 	@Column(name = "agenda_ativa", nullable = false, columnDefinition = "boolean default false")
 	private Boolean agendaAtiva = false;
 
+	@Column(name = "catalogo_ativa", nullable = false, columnDefinition = "boolean default false")
+	private Boolean catalogoAtivo = false;
+
 	@Column(name = "fuso_horario", length = 64, columnDefinition = "varchar(64) default 'America/Sao_Paulo'")
 	private String fusoHorario = "America/Sao_Paulo";
 
@@ -259,6 +262,18 @@ public class Assistente {
 
 	public void setAgendaAtiva(Boolean agendaAtiva) {
 		this.agendaAtiva = Boolean.TRUE.equals(agendaAtiva);
+	}
+
+	public boolean isCatalogoAtivo() {
+		return Boolean.TRUE.equals(catalogoAtivo);
+	}
+
+	public Boolean getCatalogoAtivo() {
+		return Boolean.TRUE.equals(catalogoAtivo);
+	}
+
+	public void setCatalogoAtivo(Boolean catalogoAtivo) {
+		this.catalogoAtivo = Boolean.TRUE.equals(catalogoAtivo);
 	}
 
 	public String getFusoHorario() {

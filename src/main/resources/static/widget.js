@@ -440,6 +440,7 @@
 
           const botMsgEl = document.createElement('div');
           botMsgEl.className = 'ai-msg ai-msg-bot';
+          let fullBotText = '';
           botMsgEl.textContent = '';
           messages.appendChild(botMsgEl);
 
@@ -470,7 +471,8 @@
                 try {
                   const data = JSON.parse(raw);
                   if (currentEvent === 'token' || data.type === 'token') {
-                    botMsgEl.textContent += (data.content || '');
+                    fullBotText += (data.content || '');
+                    botMsgEl.textContent = fullBotText;
                     messages.scrollTop = messages.scrollHeight;
                   } else if (currentEvent === 'fontes' || data.type === 'fontes') {
                     currentSources = (data.metadata && data.metadata.fontes) ? data.metadata.fontes : [];
@@ -487,6 +489,8 @@
               }
             }
           }
+
+          renderRichBotText(botMsgEl, fullBotText);
 
           if (currentSources.length > 0) {
             renderSources(botMsgEl, currentSources);
@@ -541,10 +545,65 @@
       if (e.key === 'Enter') handleSend();
     };
 
+    function resolveCatalogImageUrl(url) {
+      const clean = String(url || '').trim().replace(/[),.;]+$/, '');
+      const dockerMatch = clean.match(/^https?:\/\/[^/\s]*docker\.internal(?::\d+)?(\/api\/publico\/catalogo\/imagens\/[^\s)]+)$/i);
+      if (dockerMatch) {
+        return `${apiBase}${dockerMatch[1]}`;
+      }
+      if (clean.startsWith('/')) {
+        return `${apiBase}${clean}`;
+      }
+      return clean;
+    }
+
+    function renderRichBotText(container, text) {
+      container.textContent = '';
+      const raw = String(text || '');
+      const imgRegex = /!?\[([^\]]*)\]\(([^)\s]+)\)|((?:https?:\/\/[^\s)]+)?\/api\/publico\/catalogo\/imagens\/[0-9a-fA-F-]{36})/g;
+      let lastIndex = 0;
+      let match;
+      while ((match = imgRegex.exec(raw)) !== null) {
+        const fullToken = match[0];
+        const isMarkdownImg = fullToken.startsWith('![');
+        const alt = match[1] || 'Imagem do catálogo';
+        const url = match[2] || match[3] || '';
+        const isInternalCatalogImg = /\/api\/publico\/catalogo\/imagens\/[0-9a-fA-F-]{36}/i.test(url);
+
+        if (!isMarkdownImg && !match[3] && !isInternalCatalogImg) {
+          continue;
+        }
+
+        if (match.index > lastIndex) {
+          container.appendChild(document.createTextNode(raw.slice(lastIndex, match.index)));
+        }
+        const isSafeUrl = /^https?:\/\//i.test(url) || url.startsWith('/api/publico/catalogo/imagens/');
+        if (isSafeUrl) {
+          const resolvedUrl = resolveCatalogImageUrl(url);
+          const img = document.createElement('img');
+          img.src = resolvedUrl;
+          img.alt = alt;
+          img.loading = 'lazy';
+          img.style.cssText = 'display:block;max-width:100%;max-height:180px;border-radius:10px;margin:8px 0;object-fit:cover;border:1px solid #e2e8f0;';
+          container.appendChild(img);
+        } else {
+          container.appendChild(document.createTextNode(fullToken));
+        }
+        lastIndex = imgRegex.lastIndex;
+      }
+      if (lastIndex < raw.length) {
+        container.appendChild(document.createTextNode(raw.slice(lastIndex)));
+      }
+    }
+
     function appendMessage(sender, text, fontes = []) {
       const msg = document.createElement('div');
       msg.className = `ai-msg ai-msg-${sender}`;
-      msg.textContent = text;
+      if (sender === 'bot') {
+        renderRichBotText(msg, text);
+      } else {
+        msg.textContent = text;
+      }
 
       if (fontes && fontes.length > 0) {
         renderSources(msg, fontes);

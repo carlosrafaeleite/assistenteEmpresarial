@@ -6,10 +6,13 @@ import com.assistente.empresarial.enuns.ModoIdentificacaoChat;
 import com.assistente.empresarial.exception.BusinessException;
 import com.assistente.empresarial.exception.ResourceNotFoundException;
 import com.assistente.empresarial.model.Assistente;
+import com.assistente.empresarial.model.CatalogoItemImagem;
 import com.assistente.empresarial.model.Documento;
 import com.assistente.empresarial.model.Empresa;
 import com.assistente.empresarial.repository.AgendamentoRepository;
 import com.assistente.empresarial.repository.AssistenteRepository;
+import com.assistente.empresarial.repository.CatalogoItemImagemRepository;
+import com.assistente.empresarial.repository.CatalogoItemRepository;
 import com.assistente.empresarial.repository.DocumentoRepository;
 import com.assistente.empresarial.repository.EmpresaRepository;
 import com.assistente.empresarial.repository.ProfissionalAgendaRepository;
@@ -49,6 +52,8 @@ public class AssistenteService {
     private final WhatsAppTransbordoService whatsAppTransbordoService;
     private final TelegramNotificationService telegramNotificationService;
     private final ChatwootIntegrationService chatwootIntegrationService;
+    private final CatalogoItemRepository catalogoItemRepository;
+    private final CatalogoItemImagemRepository catalogoItemImagemRepository;
 
     @Autowired
     public AssistenteService(AssistenteRepository assistenteRepository,
@@ -62,7 +67,9 @@ public class AssistenteService {
                              GoogleCalendarService googleCalendarService,
                              @Autowired(required = false) WhatsAppTransbordoService whatsAppTransbordoService,
                              @Autowired(required = false) TelegramNotificationService telegramNotificationService,
-                             @Autowired(required = false) ChatwootIntegrationService chatwootIntegrationService) {
+                             @Autowired(required = false) ChatwootIntegrationService chatwootIntegrationService,
+                             @Autowired(required = false) CatalogoItemRepository catalogoItemRepository,
+                             @Autowired(required = false) CatalogoItemImagemRepository catalogoItemImagemRepository) {
         this.assistenteRepository = assistenteRepository;
         this.empresaRepository = empresaRepository;
         this.modelMapper = modelMapper;
@@ -76,6 +83,27 @@ public class AssistenteService {
         this.whatsAppTransbordoService = whatsAppTransbordoService != null ? whatsAppTransbordoService : new WhatsAppTransbordoService();
         this.telegramNotificationService = telegramNotificationService != null ? telegramNotificationService : new TelegramNotificationService();
         this.chatwootIntegrationService = chatwootIntegrationService != null ? chatwootIntegrationService : new ChatwootIntegrationService();
+        this.catalogoItemRepository = catalogoItemRepository;
+        this.catalogoItemImagemRepository = catalogoItemImagemRepository;
+    }
+
+    public AssistenteService(AssistenteRepository assistenteRepository,
+                             EmpresaRepository empresaRepository,
+                             ModelMapper modelMapper, DocumentoRepository documentoRepository,
+                             FileStorageService fileStorageService,
+                             EmbeddingStore<TextSegment> embeddingStore,
+                             PasswordEncoder passwordEncoder,
+                             ProfissionalAgendaRepository profissionalAgendaRepository,
+                             AgendamentoRepository agendamentoRepository,
+                             GoogleCalendarService googleCalendarService,
+                             WhatsAppTransbordoService whatsAppTransbordoService,
+                             TelegramNotificationService telegramNotificationService,
+                             ChatwootIntegrationService chatwootIntegrationService) {
+        this(assistenteRepository, empresaRepository, modelMapper, documentoRepository,
+                fileStorageService, embeddingStore, passwordEncoder,
+                profissionalAgendaRepository, agendamentoRepository, googleCalendarService,
+                whatsAppTransbordoService, telegramNotificationService, chatwootIntegrationService,
+                null, null);
     }
 
     public AssistenteService(AssistenteRepository assistenteRepository,
@@ -131,6 +159,9 @@ public class AssistenteService {
                         ? request.getModoIdentificacao()
                         : ModoIdentificacaoChat.NOME_CONTATO_OPCIONAL
         );
+        if (request.getCatalogoAtivo() != null) {
+            assistente.setCatalogoAtivo(request.getCatalogoAtivo());
+        }
 
         Assistente salvo = assistenteRepository.save(assistente);
         return toDTO(salvo);
@@ -178,6 +209,7 @@ public class AssistenteService {
         if (request.getTomVoz() != null) assistente.setTomVoz(request.getTomVoz());
         if (request.getModoIdentificacao() != null) assistente.setModoIdentificacao(request.getModoIdentificacao());
         if (request.getAgendaAtiva() != null) assistente.setAgendaAtiva(request.getAgendaAtiva());
+        if (request.getCatalogoAtivo() != null) assistente.setCatalogoAtivo(request.getCatalogoAtivo());
         if (request.getFusoHorario() != null && !request.getFusoHorario().isBlank()) {
             assistente.setFusoHorario(request.getFusoHorario());
         }
@@ -215,6 +247,15 @@ public class AssistenteService {
         if (fusoHorario != null && !fusoHorario.isBlank()) {
             // Valida o ZoneId informado
             assistente.setFusoHorario(googleCalendarService.resolverZoneId(fusoHorario).getId());
+        }
+        assistente.setUpdatedAt(LocalDateTime.now());
+        return toDTO(assistenteRepository.save(assistente));
+    }
+
+    public AssistenteResponseDTO atualizarConfigCatalogo(UUID id, Boolean catalogoAtivo) {
+        Assistente assistente = buscarEntidadeSegura(id);
+        if (catalogoAtivo != null) {
+            assistente.setCatalogoAtivo(catalogoAtivo);
         }
         assistente.setUpdatedAt(LocalDateTime.now());
         return toDTO(assistenteRepository.save(assistente));
@@ -414,6 +455,7 @@ public class AssistenteService {
         dto.setProtegidoPorSenha(assistente.temSenha());
         dto.setModoIdentificacao(assistente.getModoIdentificacao());
         dto.setAgendaAtiva(assistente.isAgendaAtiva());
+        dto.setCatalogoAtivo(assistente.isCatalogoAtivo());
         dto.setFusoHorario(assistente.getFusoHorario());
         dto.setGoogleConectado(assistente.isGoogleConectado());
         dto.setGoogleEmailConectado(assistente.getGoogleEmailConectado());
@@ -462,6 +504,23 @@ public class AssistenteService {
         // 2. Limpar agendamentos e profissionais vinculados (a tabela agendamento_auditoria permanece preservada)
         agendamentoRepository.deleteByEmpresaIdAndAssistenteId(empresaId, id);
         profissionalAgendaRepository.deleteByEmpresaIdAndAssistenteId(empresaId, id);
+
+        // 2.5. Limpar imagens e itens do catálogo vinculados ao assistente
+        if (catalogoItemImagemRepository != null) {
+            List<CatalogoItemImagem> imagensCatalogo = catalogoItemImagemRepository.findByEmpresaIdAndItemAssistenteId(empresaId, id);
+            for (CatalogoItemImagem img : imagensCatalogo) {
+                if (img.getCaminhoArquivo() != null && !img.getCaminhoArquivo().isBlank()) {
+                    try {
+                        fileStorageService.excluir(img.getCaminhoArquivo());
+                    } catch (Exception e) {
+                        log.warn("Erro ao apagar imagem do catálogo do disco: {}", e.getMessage());
+                    }
+                }
+            }
+        }
+        if (catalogoItemRepository != null) {
+            catalogoItemRepository.deleteByEmpresaIdAndAssistenteId(empresaId, id);
+        }
 
         // 3. Apagar o assistente
         assistenteRepository.delete(assistente);

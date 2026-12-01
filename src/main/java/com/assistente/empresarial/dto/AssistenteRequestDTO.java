@@ -33,6 +33,8 @@ public class AssistenteRequestDTO {
 
 	private Boolean agendaAtiva;
 
+	private Boolean catalogoAtivo;
+
 	private String fusoHorario;
 
 	public AssistenteRequestDTO() {}
@@ -139,6 +141,14 @@ public class AssistenteRequestDTO {
 
 	public void setAgendaAtiva(Boolean agendaAtiva) {
 		this.agendaAtiva = agendaAtiva;
+	}
+
+	public Boolean getCatalogoAtivo() {
+		return catalogoAtivo;
+	}
+
+	public void setCatalogoAtivo(Boolean catalogoAtivo) {
+		this.catalogoAtivo = catalogoAtivo;
 	}
 
 	public String getFusoHorario() {

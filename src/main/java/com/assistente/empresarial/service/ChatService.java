@@ -2,6 +2,8 @@ package com.assistente.empresarial.service;
 
 import com.assistente.empresarial.dto.AgentExecutionResult;
 import com.assistente.empresarial.dto.CachedPromptResponse;
+import com.assistente.empresarial.dto.CatalogoImagemResponseDTO;
+import com.assistente.empresarial.dto.CatalogoItemResponseDTO;
 import com.assistente.empresarial.dto.ChatRequestDTO;
 import com.assistente.empresarial.dto.ChatResponseDTO;
 import com.assistente.empresarial.dto.FallbackResult;
@@ -25,6 +27,7 @@ import com.assistente.empresarial.service.tool.EnterpriseTool;
 import com.assistente.empresarial.service.tool.EnterpriseToolRegistry;
 import com.assistente.empresarial.service.tool.ToolExecutionEngine;
 import com.assistente.empresarial.service.tool.agenda.AgendaToolsFactory;
+import com.assistente.empresarial.service.tool.catalogo.CatalogoToolsFactory;
 import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.chat.ChatLanguageModel;
@@ -78,6 +81,7 @@ public class ChatService {
     private final TelegramNotificationService telegramNotificationService;
     private final WhatsAppTransbordoService whatsAppTransbordoService;
     private final AgendaToolsFactory agendaToolsFactory;
+    private final CatalogoToolsFactory catalogoToolsFactory;
 
     /**
      * Construtor principal gerenciado pelo Spring com injeção de todos os pilares da arquitetura.
@@ -106,7 +110,8 @@ public class ChatService {
                        HumanHandoffService humanHandoffService,
                        @Autowired(required = false) TelegramNotificationService telegramNotificationService,
                        @Autowired(required = false) WhatsAppTransbordoService whatsAppTransbordoService,
-                       @Autowired(required = false) AgendaToolsFactory agendaToolsFactory) {
+                       @Autowired(required = false) AgendaToolsFactory agendaToolsFactory,
+                       @Autowired(required = false) CatalogoToolsFactory catalogoToolsFactory) {
         this.empresaRepository = empresaRepository;
         this.assistenteRepository = assistenteRepository;
         this.conversaRepository = conversaRepository;
@@ -133,6 +138,43 @@ public class ChatService {
                 ? whatsAppTransbordoService
                 : new WhatsAppTransbordoService(chatLanguageModel);
         this.agendaToolsFactory = agendaToolsFactory;
+        this.catalogoToolsFactory = catalogoToolsFactory;
+    }
+
+    /**
+     * Construtor de compatibilidade para testes unitários existentes (24 parâmetros).
+     */
+    public ChatService(EmpresaRepository empresaRepository,
+                       AssistenteRepository assistenteRepository,
+                       ConversaRepository conversaRepository,
+                       MensagemRepository mensagemRepository,
+                       ChatLanguageModel chatLanguageModel,
+                       EmbeddingModel embeddingModel,
+                       EmbeddingStore<TextSegment> embeddingStore,
+                       PasswordEncoder passwordEncoder,
+                       GuardrailsService guardrailsService,
+                       PromptCacheService promptCacheService,
+                       ContextWindowService contextWindowService,
+                       AdvancedRagService advancedRagService,
+                       VectorStoreRepository vectorStoreRepository,
+                       ToolAgentService toolAgentService,
+                       EnterpriseToolRegistry toolRegistry,
+                       ResilientLlmService resilientLlmService,
+                       AiObservabilityService observabilityService,
+                       StreamingChatService streamingChatService,
+                       StructuredOutputService structuredOutputService,
+                       RateLimitService rateLimitService,
+                       HumanHandoffService humanHandoffService,
+                       TelegramNotificationService telegramNotificationService,
+                       WhatsAppTransbordoService whatsAppTransbordoService,
+                       AgendaToolsFactory agendaToolsFactory) {
+        this(empresaRepository, assistenteRepository, conversaRepository, mensagemRepository,
+                chatLanguageModel, embeddingModel, embeddingStore, passwordEncoder,
+                guardrailsService, promptCacheService, contextWindowService, advancedRagService,
+                vectorStoreRepository, toolAgentService, toolRegistry, resilientLlmService,
+                observabilityService, streamingChatService, structuredOutputService,
+                rateLimitService, humanHandoffService, telegramNotificationService,
+                whatsAppTransbordoService, agendaToolsFactory, null);
     }
 
     /**
@@ -207,6 +249,7 @@ public class ChatService {
         this.telegramNotificationService = null;
         this.whatsAppTransbordoService = new WhatsAppTransbordoService(chatLanguageModel);
         this.agendaToolsFactory = null;
+        this.catalogoToolsFactory = null;
     }
 
     public WidgetConfigResponseDTO obterConfiguracaoWidget(String slugEmpresa, String slugAssistente) {
@@ -234,6 +277,7 @@ public class ChatService {
         dto.setProtegidoPorSenha(assistente.temSenha());
         dto.setModoIdentificacao(assistente.getModoIdentificacao());
         dto.setWhatsappTransbordoAtivo(assistente.isWhatsappProntoParaTransbordo() || empresa.isWhatsappProntoParaTransbordo());
+        dto.setCatalogoAtivo(assistente.isCatalogoAtivo());
 
         return dto;
     }
@@ -399,8 +443,8 @@ public class ChatService {
             return new ChatResponseDTO(conversa.getId(), respostaHumano, Collections.emptyList(), true, StatusConversa.AGUARDANDO_HUMANO);
         }
 
-        // 3.5. Ativação sob demanda das Tools de Agenda (somente quando agendaAtiva=true, há profissional ativo
-        //       E a mensagem ou contexto recente da conversa envolve agendamento — economiza tokens e latência em todas as LLMs)
+        // 3.5. Ativação sob demanda das Tools de Agenda e Catálogo Inteligente
+        //       (economiza tokens e latência quando o módulo está desligado ou a mensagem não envolve o módulo)
         List<ProfissionalAgenda> profissionaisAtivos = buscarProfissionaisAgendaAtivos(empresa, assistente);
         boolean ativarAgendaNesteTurno = !profissionaisAtivos.isEmpty()
                 && deveAtivarToolsDeAgenda(conversa, mensagemSanitizada, profissionaisAtivos);
@@ -409,9 +453,23 @@ public class ChatService {
                 : Collections.emptyList();
         boolean agendaHabilitadaNoChat = !agendaTools.isEmpty();
 
-        // 4. Prompt Caching: Consulta em memória L1 / Banco L2 (habilitado também para FAQs comuns mesmo com agenda configurada!)
+        List<CatalogoItem> itensCatalogoAtivos = buscarItensCatalogoAtivos(empresa, assistente);
+        boolean ativarCatalogoNesteTurno = !itensCatalogoAtivos.isEmpty()
+                && deveAtivarToolsDeCatalogo(conversa, mensagemSanitizada, itensCatalogoAtivos);
+        CatalogoToolsFactory.CatalogoToolSession catalogoToolSession = ativarCatalogoNesteTurno
+                ? new CatalogoToolsFactory.CatalogoToolSession()
+                : null;
+        List<EnterpriseTool> catalogoTools = ativarCatalogoNesteTurno
+                ? criarCatalogoToolsParaChat(empresa, assistente, itensCatalogoAtivos, catalogoToolSession)
+                : Collections.emptyList();
+        boolean catalogoHabilitadoNoChat = !catalogoTools.isEmpty();
+
+        List<EnterpriseTool> scopedTools = combinarToolsEscopadas(agendaTools, catalogoTools);
+        boolean temToolsDinamicas = !scopedTools.isEmpty();
+
+        // 4. Prompt Caching: Consulta em memória L1 / Banco L2 (desativado em turnos com tools dinâmicas de agenda/catálogo)
         long tCache = System.currentTimeMillis();
-        CachedPromptResponse cached = !agendaHabilitadaNoChat
+        CachedPromptResponse cached = !temToolsDinamicas
                 ? promptCacheService.get(empresa.getId(), assistente.getId(), assistente.getPromptSistema(), mensagemSanitizada)
                 : null;
         trace.setCacheCheckTimeMs(System.currentTimeMillis() - tCache);
@@ -451,12 +509,15 @@ public class ChatService {
         List<String> fontes = ragResult.getSources();
 
         // 7. Janela de Contexto: Juntar o contexto recuperado com a pergunta do usuário em um prompt estruturado e cacheável
-        String promptSistema = montarPromptSistema(empresa, assistente, contextoRecuperado, agendaHabilitadaNoChat, profissionaisAtivos);
+        String promptSistema = montarPromptSistema(
+                empresa, assistente, contextoRecuperado,
+                agendaHabilitadaNoChat, profissionaisAtivos,
+                catalogoHabilitadoNoChat, itensCatalogoAtivos);
         List<ChatMessage> windowedMessages = contextWindowService.buildWindowedMessages(conversa.getId(), promptSistema, mensagemSanitizada);
 
         int inputEstimatedTokens = contextWindowService.estimateTokens(promptSistema)
                 + contextWindowService.estimateTokens(mensagemSanitizada)
-                + (agendaHabilitadaNoChat ? estimarTokensSchemas(agendaTools) : 0);
+                + (temToolsDinamicas ? estimarTokensSchemas(scopedTools) : 0);
         trace.setInputTokens(inputEstimatedTokens);
 
         // 8. Geração de Resposta (Agente de Ferramentas & Fallback de Resiliência Multi-Provedor)
@@ -468,8 +529,8 @@ public class ChatService {
         int realOutputTokens = 0;
         long toolTimeMs = 0L;
         try {
-            AgentExecutionResult agentResult = agendaHabilitadaNoChat
-                    ? toolAgentService.runAgentLoop(windowedMessages, agendaTools)
+            AgentExecutionResult agentResult = temToolsDinamicas
+                    ? toolAgentService.runAgentLoop(windowedMessages, scopedTools)
                     : toolAgentService.runAgentLoop(windowedMessages);
             respostaBruta = agentResult.getFinalResponse();
             trace.setToolsUsed(agentResult.getExecutedTools());
@@ -499,6 +560,10 @@ public class ChatService {
 
         // 9. Guardrails de Saída: Sanitização contra vazamento de prompt de sistema ou segredos
         String respostaFinal = guardrailsService.validateAndSanitizeOutput(respostaBruta, promptSistema);
+        if (catalogoHabilitadoNoChat) {
+            respostaFinal = enriquecerRespostaComImagensCatalogo(
+                    respostaFinal, mensagemSanitizada, catalogoToolSession, empresa.getId(), assistente.getId());
+        }
         int finalInputTokens = realInputTokens > 0 ? realInputTokens : inputEstimatedTokens;
         int outputEstimatedTokens = realOutputTokens > 0 ? realOutputTokens : contextWindowService.estimateTokens(respostaFinal);
         trace.setInputTokens(finalInputTokens);
@@ -509,9 +574,9 @@ public class ChatService {
         // 10. REGRA DE NEGÓCIO: Consumir 1 interação no chat e registrar tokens reais na telemetria interna
         consumirInteracaoComSeguranca(empresa, totalTokensConsumidos(totalTokensConversa));
 
-        // 11. Gravação no Prompt Cache (L1 + L2) — apenas quando não houve fluxo de agenda nem ferramentas executadas
+        // 11. Gravação no Prompt Cache (L1 + L2) — apenas quando não houve tools dinâmicas nem ferramentas executadas
         boolean usouFerramentas = trace.getToolsUsed() != null && !trace.getToolsUsed().isEmpty();
-        if (!agendaHabilitadaNoChat && !usouFerramentas) {
+        if (!temToolsDinamicas && !usouFerramentas) {
             promptCacheService.put(empresa.getId(), assistente.getId(), assistente.getPromptSistema(), mensagemSanitizada, respostaFinal, fontes);
         }
 
@@ -698,7 +763,7 @@ public class ChatService {
             return emitter;
         }
 
-        // 2c. Ativação sob demanda das Tools de Agenda no Streaming SSE do Assistente Público
+        // 2c. Ativação sob demanda das Tools de Agenda e Catálogo no Streaming SSE do Assistente Público
         List<ProfissionalAgenda> profissionaisAtivos = buscarProfissionaisAgendaAtivos(empresa, assistente);
         boolean ativarAgendaNesteTurno = !profissionaisAtivos.isEmpty()
                 && deveAtivarToolsDeAgenda(conversa, msgSanitizada, profissionaisAtivos);
@@ -707,9 +772,23 @@ public class ChatService {
                 : Collections.emptyList();
         boolean agendaHabilitadaNoChat = !agendaTools.isEmpty();
 
-        // 3. Prompt Caching antes de acionar RAG/LLM no streaming (habilitado para perguntas estáticas mesmo com agenda ativa)
+        List<CatalogoItem> itensCatalogoAtivos = buscarItensCatalogoAtivos(empresa, assistente);
+        boolean ativarCatalogoNesteTurno = !itensCatalogoAtivos.isEmpty()
+                && deveAtivarToolsDeCatalogo(conversa, msgSanitizada, itensCatalogoAtivos);
+        CatalogoToolsFactory.CatalogoToolSession catalogoToolSession = ativarCatalogoNesteTurno
+                ? new CatalogoToolsFactory.CatalogoToolSession()
+                : null;
+        List<EnterpriseTool> catalogoTools = ativarCatalogoNesteTurno
+                ? criarCatalogoToolsParaChat(empresa, assistente, itensCatalogoAtivos, catalogoToolSession)
+                : Collections.emptyList();
+        boolean catalogoHabilitadoNoChat = !catalogoTools.isEmpty();
+
+        List<EnterpriseTool> scopedTools = combinarToolsEscopadas(agendaTools, catalogoTools);
+        boolean temToolsDinamicas = !scopedTools.isEmpty();
+
+        // 3. Prompt Caching antes de acionar RAG/LLM no streaming (habilitado para perguntas estáticas mesmo com módulos ativos)
         long tCacheStream = System.currentTimeMillis();
-        CachedPromptResponse cached = !agendaHabilitadaNoChat
+        CachedPromptResponse cached = !temToolsDinamicas
                 ? promptCacheService.get(empresa.getId(), assistente.getId(), assistente.getPromptSistema(), msgSanitizada)
                 : null;
         long cacheCheckElapsed = System.currentTimeMillis() - tCacheStream;
@@ -758,12 +837,15 @@ public class ChatService {
                 ? advancedRagService.retrieveRelevantContext(empresa.getId(), assistente.getId(), msgSanitizada)
                 : RagRetrievalResult.empty();
         long ragElapsed = System.currentTimeMillis() - tRagStream;
-        String promptSistema = montarPromptSistema(empresa, assistente, ragResult.getContextText(), agendaHabilitadaNoChat, profissionaisAtivos);
+        String promptSistema = montarPromptSistema(
+                empresa, assistente, ragResult.getContextText(),
+                agendaHabilitadaNoChat, profissionaisAtivos,
+                catalogoHabilitadoNoChat, itensCatalogoAtivos);
         List<ChatMessage> messages = contextWindowService.buildWindowedMessages(conversa.getId(), promptSistema, msgSanitizada);
 
         int estimatedInputTokens = Math.max(1, contextWindowService.estimateTokens(promptSistema)
                 + contextWindowService.estimateTokens(msgSanitizada)
-                + (agendaHabilitadaNoChat ? estimarTokensSchemas(agendaTools) : 0));
+                + (temToolsDinamicas ? estimarTokensSchemas(scopedTools) : 0));
         consumirInteracaoComSeguranca(empresa, estimatedInputTokens);
 
         final UUID empresaIdFinal = empresa.getId();
@@ -772,11 +854,12 @@ public class ChatService {
         final List<String> fontesFinal = ragResult.getSources();
         final LlmProvider provedorAtivoStream = resolverProvedorAtivo();
 
-        if (agendaHabilitadaNoChat) {
+        if (temToolsDinamicas) {
             executarAgenteComStreamingSse(
-                    messages, agendaTools, conversa, fontesFinal, emitter,
+                    messages, scopedTools, conversa, fontesFinal, emitter,
                     promptSistema, empresaIdFinal, assistenteIdFinal,
-                    ragElapsed, streamStart, estimatedInputTokens, provedorAtivoStream
+                    ragElapsed, streamStart, estimatedInputTokens, provedorAtivoStream,
+                    msgSanitizada, catalogoHabilitadoNoChat, catalogoToolSession
             );
             return emitter;
         }
@@ -822,7 +905,10 @@ public class ChatService {
             long ragElapsed,
             long streamStart,
             int estimatedInputTokens,
-            LlmProvider provedorAtivo) {
+            LlmProvider provedorAtivo,
+            String mensagemUsuario,
+            boolean catalogoHabilitadoNoChat,
+            CatalogoToolsFactory.CatalogoToolSession catalogoToolSession) {
         CompletableFuture.runAsync(() -> {
             long tLlm = System.currentTimeMillis();
             List<String> toolsUsed = Collections.emptyList();
@@ -853,12 +939,16 @@ public class ChatService {
                         fallbackTriggered = fallbackResult.isFallbackTriggered();
                         providerUsed = fallbackResult.getProviderUsed();
                     } else {
-                        respostaBruta = "Desculpe, ocorreu uma instabilidade temporária ao consultar a agenda. Tente novamente em instantes.";
+                        respostaBruta = "Desculpe, ocorreu uma instabilidade temporária ao consultar o assistente. Tente novamente em instantes.";
                     }
                 }
 
                 long llmLoopElapsed = System.currentTimeMillis() - tLlm;
                 String respostaFinal = guardrailsService.validateAndSanitizeOutput(respostaBruta, promptSistema);
+                if (catalogoHabilitadoNoChat) {
+                    respostaFinal = enriquecerRespostaComImagensCatalogo(
+                            respostaFinal, mensagemUsuario, catalogoToolSession, empresaIdFinal, assistenteIdFinal);
+                }
 
                 String[] words = respostaFinal.split("(?<=\\s)");
                 for (String word : words) {
@@ -1150,6 +1240,347 @@ public class ChatService {
         }
     }
 
+    private List<CatalogoItem> buscarItensCatalogoAtivos(Empresa empresa, Assistente assistente) {
+        if (catalogoToolsFactory == null || empresa == null || assistente == null) {
+            return Collections.emptyList();
+        }
+        try {
+            return catalogoToolsFactory.buscarItensAtivosSeCatalogoHabilitado(assistente, empresa.getId());
+        } catch (Exception e) {
+            log.warn("Falha ao buscar itens ativos do catálogo para assistente {}: {}", assistente.getId(), e.getMessage());
+            return Collections.emptyList();
+        }
+    }
+
+    private List<EnterpriseTool> criarCatalogoToolsParaChat(
+            Empresa empresa,
+            Assistente assistente,
+            List<CatalogoItem> itensAtivos,
+            CatalogoToolsFactory.CatalogoToolSession session) {
+        if (catalogoToolsFactory == null || empresa == null || assistente == null || itensAtivos == null || itensAtivos.isEmpty()) {
+            return Collections.emptyList();
+        }
+        try {
+            return catalogoToolsFactory.criarFerramentasParaItens(assistente, empresa.getId(), itensAtivos, session);
+        } catch (Exception e) {
+            log.warn("Falha ao inicializar ferramentas de catálogo para assistente {}: {}", assistente.getId(), e.getMessage());
+            return Collections.emptyList();
+        }
+    }
+
+    /**
+     * Garante entrega confiável das imagens do catálogo na resposta final mesmo quando modelos menores
+     * (como Ollama local) omitem ou corrompem o Markdown de imagem retornado pelas ferramentas.
+     */
+    String enriquecerRespostaComImagensCatalogo(
+            String respostaFinal,
+            String mensagemUsuario,
+            CatalogoToolsFactory.CatalogoToolSession session,
+            UUID empresaId,
+            UUID assistenteId) {
+        if (respostaFinal == null) {
+            return "";
+        }
+
+        // 1. Limpa eventual URL interna do Docker (host.docker.internal) que a LLM tenha ecoado do histórico
+        String textoAtual = respostaFinal.replaceAll(
+                "https?://[^/\\s)]*docker\\.internal(?::\\d+)?(/api/publico/catalogo/imagens/[^\\s)]+)",
+                "$1"
+        );
+
+        boolean pediuFoto = ehPedidoDeFotoCatalogo(mensagemUsuario);
+        List<CatalogoItemResponseDTO> consultados = (session != null) ? session.getItensConsultados() : Collections.emptyList();
+        List<CatalogoItemResponseDTO> candidatosComImagem = consultados.stream()
+                .filter(this::itemPossuiImagem)
+                .toList();
+
+        // Se o cliente pediu explicitamente foto/imagem e a LLM não trouxe nenhum item com imagem via tool,
+        // consulta o catálogo enriquecido para localizar o item correspondente.
+        if (pediuFoto && candidatosComImagem.isEmpty() && catalogoToolsFactory != null && empresaId != null && assistenteId != null) {
+            try {
+                List<CatalogoItemResponseDTO> todosComFoto = catalogoToolsFactory
+                        .buscarItensEnriquecidosParaChat(empresaId, assistenteId, 10)
+                        .stream()
+                        .filter(this::itemPossuiImagem)
+                        .toList();
+                if (todosComFoto.size() == 1) {
+                    candidatosComImagem = todosComFoto;
+                } else if (!todosComFoto.isEmpty()) {
+                    String msgNorm = mensagemUsuario != null ? normalizarTextoSimples(mensagemUsuario) : "";
+                    String respNorm = normalizarTextoSimples(textoAtual);
+                    List<CatalogoItemResponseDTO> mencionados = todosComFoto.stream()
+                            .filter(i -> contemCampoSignificativo(msgNorm, i.getNome()) || contemCampoSignificativo(respNorm, i.getNome()))
+                            .toList();
+                    candidatosComImagem = !mencionados.isEmpty() ? mencionados : Collections.emptyList();
+                }
+            } catch (Exception e) {
+                log.debug("Não foi possível consultar imagens fallback do catálogo: {}", e.getMessage());
+            }
+        }
+
+        if (candidatosComImagem.isEmpty()) {
+            return textoAtual;
+        }
+
+        // 2. Verifica se a resposta já contém alguma imagem válida de um dos itens candidatos
+        String textoLower = textoAtual.toLowerCase(Locale.ROOT);
+        for (CatalogoItemResponseDTO item : candidatosComImagem) {
+            for (String url : extrairUrlsImagensDto(item)) {
+                if (textoLower.contains(url.toLowerCase(Locale.ROOT))) {
+                    return textoAtual;
+                }
+            }
+        }
+
+        // 3. Seleciona quais itens devem ter imagem anexada
+        String msgNorm = mensagemUsuario != null ? normalizarTextoSimples(mensagemUsuario) : "";
+        String respNorm = normalizarTextoSimples(textoAtual);
+        List<CatalogoItemResponseDTO> selecionados = new ArrayList<>();
+
+        if (pediuFoto || (session != null && session.isUsouDetalharItem())) {
+            for (CatalogoItemResponseDTO item : candidatosComImagem) {
+                if (contemCampoSignificativo(msgNorm, item.getNome()) || contemCampoSignificativo(respNorm, item.getNome())) {
+                    selecionados.add(item);
+                }
+            }
+            if (selecionados.isEmpty()) {
+                selecionados.addAll(candidatosComImagem.subList(0, Math.min(2, candidatosComImagem.size())));
+            }
+        } else {
+            // Turno normal de consulta ao catálogo (preço, disponibilidade, descrição):
+            // anexa foto quando o item foi mencionado na resposta ou quando a busca retornou item único
+            boolean respostaPareceErroNaoEncontrado = respNorm.contains("nao consegui encontrar")
+                    || respNorm.contains("nao encontrei")
+                    || respNorm.contains("nenhum produto")
+                    || respNorm.contains("nenhum servico");
+            if (!respostaPareceErroNaoEncontrado) {
+                for (CatalogoItemResponseDTO item : candidatosComImagem) {
+                    if (contemCampoSignificativo(respNorm, item.getNome())
+                            || contemCampoSignificativo(msgNorm, item.getNome())
+                            || candidatosComImagem.size() == 1) {
+                        selecionados.add(item);
+                    }
+                    if (selecionados.size() >= 2) {
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (selecionados.isEmpty()) {
+            return textoAtual;
+        }
+
+        // 4. Se o cliente pediu foto e o modelo afirmou erroneamente que não há foto, corrige a resposta
+        if (pediuFoto && respostaNegaExistenciaDeFoto(respNorm)) {
+            StringBuilder corrigida = new StringBuilder();
+            if (selecionados.size() == 1) {
+                CatalogoItemResponseDTO unico = selecionados.get(0);
+                corrigida.append("Sim! Aqui está a foto de **").append(unico.getNome()).append("**:");
+                for (String url : extrairUrlsImagensDto(unico)) {
+                    corrigida.append("\n\n![").append(sanitizarAltMarkdown(unico.getNome())).append("](").append(url).append(")");
+                }
+            } else {
+                corrigida.append("Sim! Aqui estão as fotos disponíveis no catálogo:");
+                for (CatalogoItemResponseDTO item : selecionados) {
+                    String url = extrairUrlsImagensDto(item).get(0);
+                    corrigida.append("\n\n**").append(item.getNome()).append("**\n![").append(sanitizarAltMarkdown(item.getNome())).append("](").append(url).append(")");
+                }
+            }
+            return corrigida.toString();
+        }
+
+        // 5. Anexa o Markdown das imagens ao final da resposta
+        StringBuilder sb = new StringBuilder(textoAtual.trim());
+        int totalAnexadas = 0;
+        for (CatalogoItemResponseDTO item : selecionados) {
+            List<String> urls = extrairUrlsImagensDto(item);
+            if (urls.isEmpty()) continue;
+            int maxPorItem = (pediuFoto && selecionados.size() == 1) ? Math.min(3, urls.size()) : 1;
+            for (int i = 0; i < maxPorItem && totalAnexadas < 3; i++) {
+                sb.append("\n\n![").append(sanitizarAltMarkdown(item.getNome())).append("](").append(urls.get(i)).append(")");
+                totalAnexadas++;
+            }
+        }
+        return sb.toString();
+    }
+
+    private boolean itemPossuiImagem(CatalogoItemResponseDTO dto) {
+        return !extrairUrlsImagensDto(dto).isEmpty();
+    }
+
+    private List<String> extrairUrlsImagensDto(CatalogoItemResponseDTO dto) {
+        if (dto == null) return Collections.emptyList();
+        List<String> urls = new ArrayList<>();
+        if (dto.getImagens() != null) {
+            for (CatalogoImagemResponseDTO img : dto.getImagens()) {
+                if (img != null && img.getUrl() != null && !img.getUrl().isBlank() && !urls.contains(img.getUrl())) {
+                    urls.add(img.getUrl().trim());
+                }
+            }
+        }
+        if (urls.isEmpty() && dto.getImagemPrincipalUrl() != null && !dto.getImagemPrincipalUrl().isBlank()) {
+            urls.add(dto.getImagemPrincipalUrl().trim());
+        }
+        return urls;
+    }
+
+    private boolean ehPedidoDeFotoCatalogo(String mensagem) {
+        if (mensagem == null || mensagem.isBlank()) return false;
+        String norm = normalizarTextoSimples(mensagem);
+        return norm.contains("foto") || norm.contains("imagem") || norm.contains("imagens")
+                || norm.contains("mostra") || norm.contains("mostrar") || norm.contains("visualizar");
+    }
+
+    private boolean respostaNegaExistenciaDeFoto(String respNorm) {
+        if (respNorm == null || respNorm.isBlank()) return false;
+        return respNorm.contains("nao consegui encontrar informacoes sobre foto")
+                || respNorm.contains("nao encontrei informacoes sobre foto")
+                || respNorm.contains("nao encontrei foto")
+                || respNorm.contains("nao encontrei imagens")
+                || respNorm.contains("nao tenho foto")
+                || respNorm.contains("nao tenho imagens")
+                || respNorm.contains("nao possui foto")
+                || respNorm.contains("nao ha foto")
+                || respNorm.contains("nao ha imagens")
+                || respNorm.contains("sem foto");
+    }
+
+    private String sanitizarAltMarkdown(String nome) {
+        if (nome == null || nome.isBlank()) return "Imagem do catálogo";
+        return nome.replace("[", "").replace("]", "").replace("(", "").replace(")", "").trim();
+    }
+
+    private List<EnterpriseTool> combinarToolsEscopadas(List<EnterpriseTool> agendaTools, List<EnterpriseTool> catalogoTools) {
+        boolean semAgenda = agendaTools == null || agendaTools.isEmpty();
+        boolean semCatalogo = catalogoTools == null || catalogoTools.isEmpty();
+        if (semAgenda && semCatalogo) {
+            return Collections.emptyList();
+        }
+        if (semCatalogo) {
+            return agendaTools;
+        }
+        if (semAgenda) {
+            return catalogoTools;
+        }
+        List<EnterpriseTool> combinadas = new ArrayList<>(agendaTools.size() + catalogoTools.size());
+        combinadas.addAll(agendaTools);
+        combinadas.addAll(catalogoTools);
+        return Collections.unmodifiableList(combinadas);
+    }
+
+    /**
+     * Decide de forma determinística (custo zero de tokens) se as tools do Catálogo Inteligente devem ser anexadas neste turno.
+     */
+    boolean deveAtivarToolsDeCatalogo(Conversa conversa, String mensagemAtual, List<CatalogoItem> itensAtivos) {
+        if (ehMensagemRelacionadaCatalogo(mensagemAtual, itensAtivos)) {
+            return true;
+        }
+        return conversaEstaEmFluxoDeCatalogo(conversa, itensAtivos);
+    }
+
+    boolean ehMensagemRelacionadaCatalogo(String mensagem, List<CatalogoItem> itensAtivos) {
+        if (mensagem == null || mensagem.isBlank()) {
+            return false;
+        }
+        String norm = normalizarTextoSimples(mensagem);
+
+        String[] termosCatalogo = {
+                "produto", "servico", "procedimento", "catalogo", "cardapio", "portfolio",
+                "preco", "valor", "custa", "quanto", "promocao", "desconto", "oferta", "barato", "caro",
+                "estoque", "disponivel", "disponibilidade", "tem ", "voces tem", "voces vendem", "oferecem",
+                "comprar", "adquirir", "contratar", "encomendar", "orcamento",
+                "comparar", "compara", "diferenca", "qual melhor", "recomenda", "indica", "sugere", "opcoes",
+                "categoria", "variacao", "tamanho", "cor", "modelo", "voltagem", "sabor", "pacote",
+                "sku", "codigo", "fornecedor", "marca", "duracao", "quanto tempo", "foto", "imagem", "imagens",
+                "mostra", "mostrar", "detalhe", "detalhes", "regras", "condicoes", "preparo", "garantia"
+        };
+        for (String termo : termosCatalogo) {
+            if (norm.contains(termo)) {
+                return true;
+            }
+        }
+
+        // Menção a nome, categoria, SKU ou tags de qualquer item ativo do catálogo
+        if (itensAtivos != null) {
+            for (CatalogoItem item : itensAtivos) {
+                if (contemTermoDeItemCatalogo(norm, item)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean conversaEstaEmFluxoDeCatalogo(Conversa conversa, List<CatalogoItem> itensAtivos) {
+        if (conversa == null || conversa.getId() == null) {
+            return false;
+        }
+        try {
+            List<Mensagem> historico = mensagemRepository.findByConversaIdOrderByCreatedAtAsc(conversa.getId());
+            if (historico == null || historico.isEmpty()) {
+                return false;
+            }
+            int inicio = Math.max(0, historico.size() - 6);
+            for (int i = historico.size() - 1; i >= inicio; i--) {
+                String conteudo = historico.get(i).getConteudo();
+                if (conteudo == null || conteudo.isBlank()) continue;
+                String norm = normalizarTextoSimples(conteudo);
+                if (norm.contains("r$") || norm.contains("estoque") || norm.contains("catalogo")
+                        || norm.contains("promocao") || norm.contains("variac") || norm.contains("sku")) {
+                    return true;
+                }
+                if (itensAtivos != null) {
+                    for (CatalogoItem item : itensAtivos) {
+                        if (contemTermoDeItemCatalogo(norm, item)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    private boolean contemTermoDeItemCatalogo(String textoNormalizado, CatalogoItem item) {
+        if (item == null || textoNormalizado == null || textoNormalizado.isBlank()) {
+            return false;
+        }
+        if (contemCampoSignificativo(textoNormalizado, item.getNome())) return true;
+        if (contemCampoSignificativo(textoNormalizado, item.getCategoria())) return true;
+        if (contemCampoSignificativo(textoNormalizado, item.getDescricao())) return true;
+        if (item.getSku() != null && !item.getSku().isBlank()
+                && textoNormalizado.contains(normalizarTextoSimples(item.getSku()))) {
+            return true;
+        }
+        if (item.getTags() != null && !item.getTags().isBlank()) {
+            for (String tag : item.getTags().split("[,;|]+")) {
+                if (contemCampoSignificativo(textoNormalizado, tag)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean contemCampoSignificativo(String textoNormalizado, String campo) {
+        if (campo == null || campo.isBlank() || textoNormalizado == null || textoNormalizado.isBlank()) {
+            return false;
+        }
+        String campoNorm = normalizarTextoSimples(campo).trim();
+        if (campoNorm.length() >= 3 && textoNormalizado.contains(campoNorm)) {
+            return true;
+        }
+        for (String token : campoNorm.split("[^a-z0-9]+")) {
+            if (token.length() >= 4 && !token.equals("para") && !token.equals("como") && !token.equals("geral")
+                    && CatalogoService.tokenCombinaComCampo(token, textoNormalizado)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * Decide de forma determinística (custo zero de tokens) se as tools de agenda devem ser anexadas neste turno.
      * Beneficia Ollama (CPU/KV-cache), Gemini e OpenAI (economia de ~1.000+ tokens por turno fora de agenda).
@@ -1306,10 +1737,21 @@ public class ChatService {
     }
 
     String montarPromptSistema(Empresa empresa, Assistente assistente, String contexto, boolean agendaHabilitada) {
-        return montarPromptSistema(empresa, assistente, contexto, agendaHabilitada, null);
+        return montarPromptSistema(empresa, assistente, contexto, agendaHabilitada, null, false, null);
     }
 
     String montarPromptSistema(Empresa empresa, Assistente assistente, String contexto, boolean agendaHabilitada, List<ProfissionalAgenda> profissionaisJaCarregados) {
+        return montarPromptSistema(empresa, assistente, contexto, agendaHabilitada, profissionaisJaCarregados, false, null);
+    }
+
+    String montarPromptSistema(
+            Empresa empresa,
+            Assistente assistente,
+            String contexto,
+            boolean agendaHabilitada,
+            List<ProfissionalAgenda> profissionaisJaCarregados,
+            boolean catalogoHabilitado,
+            List<CatalogoItem> itensCatalogoJaCarregados) {
         StringBuilder sb = new StringBuilder();
         sb.append(assistente.getPromptSistema() != null && !assistente.getPromptSistema().trim().isEmpty()
                 ? assistente.getPromptSistema()
@@ -1369,11 +1811,32 @@ public class ChatService {
             sb.append("\n-----------------------------------");
         }
 
+        if (catalogoHabilitado) {
+            sb.append("\n\n--- MÓDULO DE CATÁLOGO INTELIGENTE ATIVO ---");
+            if (catalogoToolsFactory != null && itensCatalogoJaCarregados != null && !itensCatalogoJaCarregados.isEmpty()) {
+                String resumoCatalogo = catalogoToolsFactory.descreverResumoCatalogoParaPrompt(itensCatalogoJaCarregados);
+                if (!resumoCatalogo.isBlank()) {
+                    sb.append("\n").append(resumoCatalogo);
+                }
+            }
+            sb.append("\nRegras do catálogo:");
+            sb.append("\n- Para perguntas sobre produtos/serviços do catálogo (preço, promoção, disponibilidade, estoque, duração, regras ou fotos), priorize SEMPRE os dados retornados pelas ferramentas estruturadas (`buscarCatalogo`, `detalharItemCatalogo`, `compararItensCatalogo`, `listarCategoriasCatalogo`), mesmo que documentos/manuais anexos não mencionem o item.");
+            sb.append("\n- Ao chamar `buscarCatalogo`, NÃO preencha `categoria`, `tipo`, `precoMin` ou `precoMax` se o cliente não pediu esse filtro explicitamente.");
+            sb.append("\n- NUNCA invente preços, descontos, estoques ou características que não foram retornados pelas ferramentas.");
+            sb.append("\n- Respeite disponibilidade e estoque: nunca afirme que um produto esgotado/indisponível está pronto para venda; quando indisponível, informe claramente e sugira alternativas semelhantes.");
+            sb.append("\n- Ao comparar ou recomendar itens, destaque preço vigente (e promocional se houver), duração (serviços), variações/estoque (produtos) e regras/observações relevantes.");
+            sb.append("\n- Quando o retorno das ferramentas trouxer `temFotos: true` e `imagemMarkdown`, inclua o Markdown exato da imagem `![Nome do item](url)` na resposta.");
+            if (agendaHabilitada) {
+                sb.append("\n- Integração com Agenda: quando o cliente escolher um serviço do catálogo e quiser agendar, utilize o módulo de agendamento normalmente registrando o nome do serviço (e duração) nas observações.");
+            }
+            sb.append("\n--------------------------------------------");
+        }
+
         if (contexto != null && !contexto.trim().isEmpty()) {
             sb.append("\n\n--- DOCUMENTAÇÃO / CATÁLOGO DA EMPRESA ---\n");
             sb.append(contexto);
             sb.append("\n------------------------------------------");
-        } else if (!agendaHabilitada) {
+        } else if (!agendaHabilitada && !catalogoHabilitado) {
             sb.append("\n\nNenhum documento ou item de catálogo específico foi encontrado para esta consulta. Responda cordialmente orientando o cliente ou oferecendo suporte humano.");
         }
 
