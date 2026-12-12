@@ -40,6 +40,17 @@ public class AssistenteResponseDTO {
 	private boolean chatwootAtivo;
 	private boolean chatwootTokenConfigurado;
 	private String chatwootWebhookUrl;
+	private boolean widgetAtivo = true;
+	private boolean whatsappTransbordoAtivo;
+	private boolean whatsappIaDiretaAtivo;
+	private String whatsappMensagemTransbordo;
+	private Integer whatsappDebounceSegundos;
+	private String whatsappTransbordoTeamId;
+	private String chatwootAgentBotUrl;
+	private boolean chatwootConectadoEfetivo;
+	private String chatwootOrigemConexao;
+	private String chatwootInboxIdEfetivo;
+	private String chatwootTeamIdEfetivo;
 
 	public AssistenteResponseDTO() {}
 
@@ -298,5 +309,93 @@ public class AssistenteResponseDTO {
 
 	public void setChatwootWebhookUrl(String chatwootWebhookUrl) {
 		this.chatwootWebhookUrl = chatwootWebhookUrl;
+	}
+
+	public boolean isWidgetAtivo() {
+		return widgetAtivo;
+	}
+
+	public void setWidgetAtivo(boolean widgetAtivo) {
+		this.widgetAtivo = widgetAtivo;
+	}
+
+	public boolean isWhatsappTransbordoAtivo() {
+		return whatsappTransbordoAtivo;
+	}
+
+	public void setWhatsappTransbordoAtivo(boolean whatsappTransbordoAtivo) {
+		this.whatsappTransbordoAtivo = whatsappTransbordoAtivo;
+	}
+
+	public boolean isWhatsappIaDiretaAtivo() {
+		return whatsappIaDiretaAtivo;
+	}
+
+	public void setWhatsappIaDiretaAtivo(boolean whatsappIaDiretaAtivo) {
+		this.whatsappIaDiretaAtivo = whatsappIaDiretaAtivo;
+	}
+
+	public String getWhatsappMensagemTransbordo() {
+		return whatsappMensagemTransbordo;
+	}
+
+	public void setWhatsappMensagemTransbordo(String whatsappMensagemTransbordo) {
+		this.whatsappMensagemTransbordo = whatsappMensagemTransbordo;
+	}
+
+	public Integer getWhatsappDebounceSegundos() {
+		return whatsappDebounceSegundos;
+	}
+
+	public void setWhatsappDebounceSegundos(Integer whatsappDebounceSegundos) {
+		this.whatsappDebounceSegundos = whatsappDebounceSegundos;
+	}
+
+	public String getWhatsappTransbordoTeamId() {
+		return whatsappTransbordoTeamId;
+	}
+
+	public void setWhatsappTransbordoTeamId(String whatsappTransbordoTeamId) {
+		this.whatsappTransbordoTeamId = whatsappTransbordoTeamId;
+	}
+
+	public String getChatwootAgentBotUrl() {
+		return chatwootAgentBotUrl;
+	}
+
+	public void setChatwootAgentBotUrl(String chatwootAgentBotUrl) {
+		this.chatwootAgentBotUrl = chatwootAgentBotUrl;
+	}
+
+	public boolean isChatwootConectadoEfetivo() {
+		return chatwootConectadoEfetivo;
+	}
+
+	public void setChatwootConectadoEfetivo(boolean chatwootConectadoEfetivo) {
+		this.chatwootConectadoEfetivo = chatwootConectadoEfetivo;
+	}
+
+	public String getChatwootOrigemConexao() {
+		return chatwootOrigemConexao;
+	}
+
+	public void setChatwootOrigemConexao(String chatwootOrigemConexao) {
+		this.chatwootOrigemConexao = chatwootOrigemConexao;
+	}
+
+	public String getChatwootInboxIdEfetivo() {
+		return chatwootInboxIdEfetivo;
+	}
+
+	public void setChatwootInboxIdEfetivo(String chatwootInboxIdEfetivo) {
+		this.chatwootInboxIdEfetivo = chatwootInboxIdEfetivo;
+	}
+
+	public String getChatwootTeamIdEfetivo() {
+		return chatwootTeamIdEfetivo;
+	}
+
+	public void setChatwootTeamIdEfetivo(String chatwootTeamIdEfetivo) {
+		this.chatwootTeamIdEfetivo = chatwootTeamIdEfetivo;
 	}
 }

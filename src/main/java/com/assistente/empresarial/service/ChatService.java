@@ -21,6 +21,9 @@ import com.assistente.empresarial.repository.ConversaRepository;
 import com.assistente.empresarial.repository.EmpresaRepository;
 import com.assistente.empresarial.repository.MensagemRepository;
 import com.assistente.empresarial.repository.VectorStoreRepository;
+import com.assistente.empresarial.enuns.PermissaoFuncionario;
+import com.assistente.empresarial.security.PermissaoAcessoService;
+import com.assistente.empresarial.security.SaasOwnerAuthorizationService;
 import com.assistente.empresarial.security.TenantContext;
 import com.assistente.empresarial.service.llm.DynamicChatLanguageModel;
 import com.assistente.empresarial.service.tool.EnterpriseTool;
@@ -82,6 +85,12 @@ public class ChatService {
     private final WhatsAppTransbordoService whatsAppTransbordoService;
     private final AgendaToolsFactory agendaToolsFactory;
     private final CatalogoToolsFactory catalogoToolsFactory;
+
+    @Autowired(required = false)
+    private SaasOwnerAuthorizationService saasOwnerAuthorizationService;
+
+    @Autowired(required = false)
+    private PermissaoAcessoService permissaoAcessoService;
 
     /**
      * Construtor principal gerenciado pelo Spring com injeção de todos os pilares da arquitetura.
@@ -278,6 +287,7 @@ public class ChatService {
         dto.setModoIdentificacao(assistente.getModoIdentificacao());
         dto.setWhatsappTransbordoAtivo(assistente.isWhatsappProntoParaTransbordo() || empresa.isWhatsappProntoParaTransbordo());
         dto.setCatalogoAtivo(assistente.isCatalogoAtivo());
+        dto.setWidgetAtivo(assistente.isWidgetAtivo());
 
         return dto;
     }
@@ -307,6 +317,10 @@ public class ChatService {
 
         Assistente assistente = assistenteRepository.findBySlugAndEmpresaId(slugAssistente, empresa.getId())
                 .orElseGet(() -> buscarAssistentePadrao(empresa.getId()));
+
+        if (!assistente.isWidgetAtivo() && !assistente.temSenha()) {
+            throw new BusinessException("O Widget público deste assistente está desativado.");
+        }
 
         if (assistente.temSenha()) {
             String senhaAcesso = request.getSenhaAcesso();
@@ -342,6 +356,104 @@ public class ChatService {
 
         Conversa conversa = obterOuCriarConversa(request, empresa.getId(), assistente.getId(), "INTERNO");
         return executarProcessamentoChat(empresa, assistente, conversa, request.getMensagem());
+    }
+
+    /**
+     * Canal: IA Direto no WhatsApp (via Chatwoot Agent Bot).
+     * Reaproveita 100% do motor de IA (RAG, Catálogo Inteligente, Google Calendar, Guardrails, Planos e Observabilidade).
+     */
+    @Transactional
+    public ChatResponseDTO responderWhatsappDireto(Empresa empresa,
+                                                   Assistente assistente,
+                                                   Long chatwootConversationId,
+                                                   String clienteTelefone,
+                                                   String clienteNome,
+                                                   String clienteEmail,
+                                                   String mensagem) {
+        if (empresa == null || assistente == null) {
+            throw new BusinessException("Empresa ou assistente inválido para atendimento no WhatsApp.");
+        }
+
+        rateLimitService.validarTamanhoPergunta(mensagem);
+
+        UUID tenantAnterior = TenantContext.getTenantId();
+        boolean definiuTenant = tenantAnterior == null;
+        if (definiuTenant) {
+            TenantContext.setTenantId(empresa.getId());
+        }
+
+        try {
+            Conversa conversa = obterOuCriarConversaWhatsappDireto(
+                    empresa.getId(), assistente.getId(), chatwootConversationId, clienteTelefone, clienteNome, clienteEmail);
+
+            // Segurança extra: se a conversa já está com atendente humano, a IA não interfere
+            if (conversa.getStatus() == StatusConversa.EM_ATENDIMENTO_HUMANO
+                    || conversa.getStatus() == StatusConversa.AGUARDANDO_HUMANO) {
+                return new ChatResponseDTO(conversa.getId(), "", Collections.emptyList(), true, conversa.getStatus());
+            }
+
+            return executarProcessamentoChat(empresa, assistente, conversa, mensagem);
+        } finally {
+            if (definiuTenant) {
+                TenantContext.clear();
+            }
+        }
+    }
+
+    private Conversa obterOuCriarConversaWhatsappDireto(UUID empresaId,
+                                                        UUID assistenteId,
+                                                        Long chatwootConversationId,
+                                                        String clienteTelefone,
+                                                        String clienteNome,
+                                                        String clienteEmail) {
+        Optional<Conversa> existenteOpt = Optional.empty();
+        if (chatwootConversationId != null && chatwootConversationId > 0) {
+            existenteOpt = conversaRepository.findFirstByEmpresaIdAndChatwootConversationIdOrderByUpdatedAtDesc(
+                    empresaId, chatwootConversationId);
+            if (existenteOpt.isEmpty()) {
+                existenteOpt = conversaRepository.findByEmpresaIdAndChatwootConversationId(
+                        empresaId, chatwootConversationId);
+            }
+        }
+
+        if (existenteOpt.isPresent()) {
+            Conversa existente = existenteOpt.get();
+            if (existente.getStatus() != StatusConversa.FINALIZADA) {
+                boolean alterado = false;
+                if (clienteNome != null && !clienteNome.isBlank()
+                        && (existente.getClienteNome() == null || existente.getClienteNome().isBlank()
+                            || "Visitante".equalsIgnoreCase(existente.getClienteNome().trim()))) {
+                    existente.setClienteNome(clienteNome.trim());
+                    alterado = true;
+                }
+                if (clienteEmail != null && !clienteEmail.isBlank()
+                        && (existente.getClienteEmail() == null || existente.getClienteEmail().isBlank())) {
+                    existente.setClienteEmail(clienteEmail.trim());
+                    alterado = true;
+                }
+                if (existente.getAssistenteId() == null) {
+                    existente.setAssistenteId(assistenteId);
+                    alterado = true;
+                }
+                return alterado ? conversaRepository.save(existente) : existente;
+            }
+        }
+
+        Conversa nova = new Conversa();
+        nova.setEmpresaId(empresaId);
+        nova.setAssistenteId(assistenteId);
+        nova.setCanal("WHATSAPP_DIRETO");
+        nova.setStatus(StatusConversa.BOT);
+        nova.setChatwootConversationId(chatwootConversationId);
+        String identificador = (clienteTelefone != null && !clienteTelefone.isBlank())
+                ? clienteTelefone.trim()
+                : (chatwootConversationId != null ? "chatwoot:" + chatwootConversationId : UUID.randomUUID().toString());
+        nova.setClienteIdentificador(identificador);
+        nova.setClienteNome(clienteNome != null && !clienteNome.isBlank() ? clienteNome.trim() : "Cliente WhatsApp");
+        if (clienteEmail != null && !clienteEmail.isBlank()) {
+            nova.setClienteEmail(clienteEmail.trim());
+        }
+        return conversaRepository.save(nova);
     }
 
     /**
@@ -408,8 +520,15 @@ public class ChatService {
             return new ChatResponseDTO(conversa.getId(), msgAguardo, Collections.emptyList(), true, conversa.getStatus());
         }
 
-        // 3. Verificação de nova solicitação de transbordo para Atendimento Humano (WhatsApp wa.me ou Portal Nativo)
+        // 3. Verificação de nova solicitação de transbordo para Atendimento Humano (WhatsApp Direto, wa.me ou Portal Nativo)
         if (checarSolicitacaoHumano(mensagemSanitizada)) {
+            if ("WHATSAPP_DIRETO".equalsIgnoreCase(conversa.getCanal())) {
+                ChatResponseDTO dtoDireto = executarTransbordoWhatsappDireto(empresa, assistente, conversa, mensagemSanitizada);
+                trace.setTotalLatencyMs(System.currentTimeMillis() - startTime);
+                observabilityService.recordTrace(trace);
+                return dtoDireto;
+            }
+
             if (assistente.isWhatsappProntoParaTransbordo() || empresa.isWhatsappProntoParaTransbordo()) {
                 ChatResponseDTO dtoWhatsapp = executarTransbordoWhatsapp(empresa, assistente, conversa, mensagemSanitizada);
                 trace.setTotalLatencyMs(System.currentTimeMillis() - startTime);
@@ -467,7 +586,10 @@ public class ChatService {
         List<EnterpriseTool> scopedTools = combinarToolsEscopadas(agendaTools, catalogoTools);
         boolean temToolsDinamicas = !scopedTools.isEmpty();
 
-        // 4. Prompt Caching: Consulta em memória L1 / Banco L2 (desativado em turnos com tools dinâmicas de agenda/catálogo)
+        // 4. Trava de vencimento do ciclo mensal (antes do cache e da IA, sem renovação gratuita)
+        validarVigenciaPlanoEmpresa(empresa);
+
+        // 4.1. Prompt Caching: Consulta em memória L1 / Banco L2 (desativado em turnos com tools dinâmicas de agenda/catálogo)
         long tCache = System.currentTimeMillis();
         CachedPromptResponse cached = !temToolsDinamicas
                 ? promptCacheService.get(empresa.getId(), assistente.getId(), assistente.getPromptSistema(), mensagemSanitizada)
@@ -489,10 +611,7 @@ public class ChatService {
             return new ChatResponseDTO(conversa.getId(), cached.getResposta(), cached.getFontes(), false, conversa.getStatus());
         }
 
-        // 5. Renovar ciclo mensal se vencido e verificar saldo de interações antes de acionar a IA
-        if (empresa.verificarERenovarCicloSeVencido()) {
-            empresaRepository.save(empresa);
-        }
+        // 5. Verificar saldo de interações antes de acionar a IA
         if (empresa.getInteracoesDisponiveis() <= 0) {
             throw new BusinessException("O limite de interações do seu plano foi atingido. Adquira um pacote extra ou faça upgrade de plano para continuar utilizando o chat com IA.");
         }
@@ -644,6 +763,10 @@ public class ChatService {
         Assistente assistente = assistenteRepository.findBySlugAndEmpresaId(slugAssistente, empresa.getId())
                 .orElseGet(() -> buscarAssistentePadrao(empresa.getId()));
 
+        if (!assistente.isWidgetAtivo() && !assistente.temSenha()) {
+            throw new BusinessException("O Widget público deste assistente está desativado.");
+        }
+
         if (assistente.temSenha()) {
             String senhaAcesso = request.getSenhaAcesso();
             if (senhaAcesso == null || !passwordEncoder.matches(senhaAcesso.trim(), assistente.getSenha())) {
@@ -786,7 +909,10 @@ public class ChatService {
         List<EnterpriseTool> scopedTools = combinarToolsEscopadas(agendaTools, catalogoTools);
         boolean temToolsDinamicas = !scopedTools.isEmpty();
 
-        // 3. Prompt Caching antes de acionar RAG/LLM no streaming (habilitado para perguntas estáticas mesmo com módulos ativos)
+        // 3. Trava de vencimento do ciclo mensal antes do cache e da IA no streaming
+        validarVigenciaPlanoEmpresa(empresa);
+
+        // 3.1. Prompt Caching antes de acionar RAG/LLM no streaming (habilitado para perguntas estáticas mesmo com módulos ativos)
         long tCacheStream = System.currentTimeMillis();
         CachedPromptResponse cached = !temToolsDinamicas
                 ? promptCacheService.get(empresa.getId(), assistente.getId(), assistente.getPromptSistema(), msgSanitizada)
@@ -825,9 +951,6 @@ public class ChatService {
             return emitter;
         }
 
-        if (empresa.verificarERenovarCicloSeVencido()) {
-            empresaRepository.save(empresa);
-        }
         if (empresa.getInteracoesDisponiveis() <= 0) {
             throw new BusinessException("O limite de interações do seu plano foi atingido. Adquira um pacote extra ou faça upgrade de plano para continuar.");
         }
@@ -1023,10 +1146,15 @@ public class ChatService {
 
     public List<Conversa> listarFilaTransbordoHumano() {
         UUID empresaId = obterEmpresaIdContexto();
+        if (permissaoAcessoService != null) {
+            permissaoAcessoService.exigirPermissao(PermissaoFuncionario.ATENDIMENTO_HUMANO);
+        }
         return conversaRepository.findByEmpresaIdAndStatusInOrderByUpdatedAtDesc(
-                empresaId,
-                List.of(StatusConversa.AGUARDANDO_HUMANO, StatusConversa.EM_ATENDIMENTO_HUMANO)
-        );
+                        empresaId,
+                        List.of(StatusConversa.AGUARDANDO_HUMANO, StatusConversa.EM_ATENDIMENTO_HUMANO)
+                ).stream()
+                .filter(c -> permissaoAcessoService == null || permissaoAcessoService.podeAcessarAssistente(c.getAssistenteId()))
+                .toList();
     }
 
     @Transactional
@@ -1034,6 +1162,9 @@ public class ChatService {
         UUID empresaId = obterEmpresaIdContexto();
         Conversa conversa = conversaRepository.findByIdAndEmpresaId(conversaId, empresaId)
                 .orElseThrow(() -> new ResourceNotFoundException("Conversa não encontrada ou não pertence à sua empresa."));
+        if (permissaoAcessoService != null) {
+            permissaoAcessoService.exigirPermissaoNoAssistente(PermissaoFuncionario.ATENDIMENTO_HUMANO, conversa.getAssistenteId());
+        }
 
         boolean jaAssumido = conversa.getStatus() == StatusConversa.EM_ATENDIMENTO_HUMANO;
         conversa.setStatus(StatusConversa.EM_ATENDIMENTO_HUMANO);
@@ -1070,6 +1201,9 @@ public class ChatService {
         UUID empresaId = obterEmpresaIdContexto();
         Conversa conversa = conversaRepository.findByIdAndEmpresaId(conversaId, empresaId)
                 .orElseThrow(() -> new ResourceNotFoundException("Conversa não encontrada ou não pertence à sua empresa."));
+        if (permissaoAcessoService != null) {
+            permissaoAcessoService.exigirPermissaoNoAssistente(PermissaoFuncionario.ATENDIMENTO_HUMANO, conversa.getAssistenteId());
+        }
 
         boolean estavaAguardando = conversa.getStatus() != StatusConversa.EM_ATENDIMENTO_HUMANO;
         conversa.setStatus(StatusConversa.EM_ATENDIMENTO_HUMANO);
@@ -1103,6 +1237,9 @@ public class ChatService {
         UUID empresaId = obterEmpresaIdContexto();
         Conversa conversa = conversaRepository.findByIdAndEmpresaId(conversaId, empresaId)
                 .orElseThrow(() -> new ResourceNotFoundException("Conversa não encontrada ou não pertence à sua empresa."));
+        if (permissaoAcessoService != null) {
+            permissaoAcessoService.exigirPermissaoNoAssistente(PermissaoFuncionario.ATENDIMENTO_HUMANO, conversa.getAssistenteId());
+        }
 
         StatusConversa novoStatus = devolverParaBot ? StatusConversa.BOT : StatusConversa.FINALIZADA;
         conversa.setStatus(novoStatus);
@@ -1175,6 +1312,42 @@ public class ChatService {
         dto.setTransbordoWhatsapp(true);
         dto.setWhatsappUrl(transbordo.whatsappUrl());
         dto.setResumoAtendimento(transbordo.resumo());
+        return dto;
+    }
+
+    /**
+     * Transbordo humano quando o cliente já está conversando com a IA diretamente no WhatsApp (via Chatwoot Agent Bot).
+     * Não gera link wa.me — prepara resumo, marca a conversa em atendimento humano e sinaliza ao Agent Bot para
+     * publicar Nota Privada e alternar o status no Chatwoot de pending -> open.
+     */
+    private ChatResponseDTO executarTransbordoWhatsappDireto(Empresa empresa,
+                                                             Assistente assistente,
+                                                             Conversa conversa,
+                                                             String mensagemUsuario) {
+        List<Mensagem> historico = mensagemRepository.findByConversaIdOrderByCreatedAtAsc(conversa.getId());
+        String resumo = whatsAppTransbordoService.gerarResumoConversa(empresa, conversa, historico, mensagemUsuario);
+
+        conversa.setStatus(StatusConversa.EM_ATENDIMENTO_HUMANO);
+        conversa.setResumoTransbordo(resumo);
+        conversa.setUpdatedAt(LocalDateTime.now());
+        conversaRepository.save(conversa);
+
+        String respostaTransferencia = (assistente != null
+                && assistente.getWhatsappMensagemTransbordo() != null
+                && !assistente.getWhatsappMensagemTransbordo().isBlank())
+                ? assistente.getWhatsappMensagemTransbordo().trim()
+                : "Certo! Já estou transferindo seu atendimento para um dos nossos atendentes. Só um instante!";
+
+        mensagemRepository.save(new Mensagem(conversa.getId(), "ASSISTENTE", respostaTransferencia));
+
+        ChatResponseDTO dto = new ChatResponseDTO(
+                conversa.getId(),
+                respostaTransferencia,
+                Collections.emptyList(),
+                true,
+                StatusConversa.EM_ATENDIMENTO_HUMANO
+        );
+        dto.setResumoAtendimento(resumo);
         return dto;
     }
 
@@ -1908,13 +2081,22 @@ public class ChatService {
 
     public List<Conversa> listarConversasEmpresa() {
         UUID empresaId = obterEmpresaIdContexto();
-        return conversaRepository.findByEmpresaIdOrderByUpdatedAtDesc(empresaId);
+        if (permissaoAcessoService != null) {
+            permissaoAcessoService.exigirPermissao(PermissaoFuncionario.ATENDIMENTO_HUMANO);
+        }
+        return conversaRepository.findByEmpresaIdOrderByUpdatedAtDesc(empresaId)
+                .stream()
+                .filter(c -> permissaoAcessoService == null || permissaoAcessoService.podeAcessarAssistente(c.getAssistenteId()))
+                .toList();
     }
 
     public List<Mensagem> listarMensagensConversa(UUID conversaId) {
         UUID empresaId = obterEmpresaIdContexto();
-        conversaRepository.findByIdAndEmpresaId(conversaId, empresaId)
+        Conversa conversa = conversaRepository.findByIdAndEmpresaId(conversaId, empresaId)
                 .orElseThrow(() -> new ResourceNotFoundException("Conversa não encontrada ou não pertence à sua empresa."));
+        if (permissaoAcessoService != null) {
+            permissaoAcessoService.exigirPermissaoNoAssistente(PermissaoFuncionario.ATENDIMENTO_HUMANO, conversa.getAssistenteId());
+        }
         return mensagemRepository.findByConversaIdOrderByCreatedAtAsc(conversaId);
     }
 
@@ -1961,6 +2143,18 @@ public class ChatService {
         }
 
         return false;
+    }
+
+    private void validarVigenciaPlanoEmpresa(Empresa empresa) {
+        if (empresa == null) {
+            return;
+        }
+        if (saasOwnerAuthorizationService != null && saasOwnerAuthorizationService.isSaasOwnerEmpresa(empresa)) {
+            return;
+        }
+        if (empresa.isPlanoVencido()) {
+            throw new BusinessException("O plano da empresa está vencido. Renove a assinatura na página de Planos para reativar o atendimento com IA.");
+        }
     }
 
     public StructuredOutputService getStructuredOutputService() {

@@ -1,6 +1,7 @@
 package com.assistente.empresarial.service;
 
 import com.assistente.empresarial.dto.UsuarioResponseDTO;
+import com.assistente.empresarial.enuns.PermissaoFuncionario;
 import com.assistente.empresarial.enuns.TipoAuthToken;
 import com.assistente.empresarial.exception.BusinessException;
 import com.assistente.empresarial.model.AuthToken;
@@ -283,6 +284,17 @@ public class AuthService {
         UsuarioResponseDTO dto = modelMapper.map(usuario, UsuarioResponseDTO.class);
         boolean isOwner = saasOwnerAuthorizationService != null && saasOwnerAuthorizationService.isSaasOwner(usuario);
         dto.setSaasOwner(isOwner);
+        if ("ADMIN".equalsIgnoreCase(usuario.getPerfil())) {
+            dto.setPermissoes(java.util.Arrays.stream(PermissaoFuncionario.values())
+                    .map(Enum::name)
+                    .toList());
+            dto.setAcessoTodosAssistentes(true);
+            dto.setAssistentesPermitidos(java.util.Collections.emptyList());
+        } else {
+            dto.setPermissoes(usuario.getPermissoesList());
+            dto.setAcessoTodosAssistentes(usuario.isAcessoTodosAssistentes());
+            dto.setAssistentesPermitidos(usuario.getAssistentesPermitidosList());
+        }
         return dto;
     }
 

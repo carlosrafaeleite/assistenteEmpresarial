@@ -4,6 +4,7 @@ import com.assistente.empresarial.controller.ChatController;
 import com.assistente.empresarial.controller.EvalController;
 import com.assistente.empresarial.controller.ObservabilityController;
 import com.assistente.empresarial.dto.ChatRequestDTO;
+import com.assistente.empresarial.dto.ObservabilityClientSummaryDTO;
 import com.assistente.empresarial.dto.ObservabilityMetricsDTO;
 import com.assistente.empresarial.enuns.PlanoEmpresa;
 import com.assistente.empresarial.enuns.StatusConversa;
@@ -143,7 +144,7 @@ class SecurityHardeningTest {
     }
 
     @Test
-    @DisplayName("[Hardening 2] ObservabilityController deve isolar traces e métricas por tenant e liberar visão global só ao SaaS Owner")
+    @DisplayName("[Hardening 2] ObservabilityController deve ser restrito ao SaaS Owner e suportar visão geral + individual por cliente")
     void deveIsolarObservabilidadePorTenant() {
         AiObservabilityService obsService = new AiObservabilityService();
         UUID empresaA = UUID.randomUUID();
@@ -151,41 +152,58 @@ class SecurityHardeningTest {
 
         ChatTrace traceA = new ChatTrace();
         traceA.setEmpresaId(empresaA);
+        traceA.setInputTokens(70);
+        traceA.setOutputTokens(30);
         traceA.setTotalTokens(100);
         traceA.setTotalLatencyMs(120);
         obsService.recordTrace(traceA);
 
         ChatTrace traceB = new ChatTrace();
         traceB.setEmpresaId(empresaB);
+        traceB.setInputTokens(350);
+        traceB.setOutputTokens(150);
         traceB.setTotalTokens(500);
         traceB.setTotalLatencyMs(250);
         obsService.recordTrace(traceB);
 
         ObservabilityController controller = new ObservabilityController(obsService, saasOwnerAuthorizationService);
 
-        // Tenant comum (Empresa A) não pode ver dados da Empresa B mesmo passando empresaId=B
-        when(saasOwnerAuthorizationService.isCurrentUserSaasOwner()).thenReturn(false);
+        // Tenant comum NÃO pode acessar nenhum endpoint de observabilidade (custo de tokens e APM são exclusivos do Admin)
+        doThrow(new AccessDeniedException("Restrito ao dono do SaaS"))
+                .when(saasOwnerAuthorizationService).assertCurrentUserIsSaasOwner();
         TenantContext.setTenantId(empresaA);
 
-        List<ChatTrace> tracesA = controller.getRecentTraces(50, empresaB).getBody();
-        assertNotNull(tracesA);
-        assertEquals(1, tracesA.size());
-        assertEquals(empresaA, tracesA.get(0).getEmpresaId());
+        assertThrows(AccessDeniedException.class, () -> controller.getMetrics(null, null));
+        assertThrows(AccessDeniedException.class, () -> controller.getRecentTraces(50, empresaA));
+        assertThrows(AccessDeniedException.class, () -> controller.getTimeseries("24h", empresaA));
+        assertThrows(AccessDeniedException.class, () -> controller.getClientBreakdown("30d"));
 
-        ObservabilityMetricsDTO metricsA = controller.getMetrics(empresaB).getBody();
-        assertNotNull(metricsA);
-        assertEquals(1, metricsA.getTotalRequests());
-        assertEquals(100, metricsA.getTotalTokensConsumed());
+        // SaaS Owner enxerga visão geral, individual por cliente e ranking de gastos por cliente
+        reset(saasOwnerAuthorizationService);
 
-        // SaaS Owner enxerga visão global
-        when(saasOwnerAuthorizationService.isCurrentUserSaasOwner()).thenReturn(true);
         List<ChatTrace> tracesGlobal = controller.getRecentTraces(50, null).getBody();
         assertNotNull(tracesGlobal);
         assertEquals(2, tracesGlobal.size());
+
+        ObservabilityMetricsDTO metricsGlobal = controller.getMetrics(null, "all").getBody();
+        assertNotNull(metricsGlobal);
+        assertEquals(2, metricsGlobal.getTotalRequests());
+        assertEquals(600, metricsGlobal.getTotalTokensConsumed());
+
+        ObservabilityMetricsDTO metricsB = controller.getMetrics(empresaB, "all").getBody();
+        assertNotNull(metricsB);
+        assertEquals(1, metricsB.getTotalRequests());
+        assertEquals(500, metricsB.getTotalTokensConsumed());
+
+        List<ObservabilityClientSummaryDTO> porCliente = controller.getClientBreakdown("all").getBody();
+        assertNotNull(porCliente);
+        assertEquals(2, porCliente.size());
+        assertEquals(empresaB, porCliente.get(0).getEmpresaId(), "Cliente com maior consumo deve vir primeiro");
+        assertEquals(empresaA, porCliente.get(1).getEmpresaId());
     }
 
     @Test
-    @DisplayName("[Hardening 3] EvalController e rotas de administração de LLM no ChatController devem exigir SaaS Owner")
+    @DisplayName("[Hardening 3] EvalController, Structured Output e rotas de administração de LLM no ChatController devem exigir SaaS Owner")
     void deveRestringirEvalsEControleDeLlmAoSaasOwner() {
         doThrow(new AccessDeniedException("Restrito ao dono do SaaS"))
                 .when(saasOwnerAuthorizationService).assertCurrentUserIsSaasOwner();
@@ -201,6 +219,9 @@ class SecurityHardeningTest {
         assertThrows(AccessDeniedException.class, chatController::obterStatusLlm);
         assertThrows(AccessDeniedException.class, () -> chatController.alterarProvedorLlm("OPENAI"));
         assertThrows(AccessDeniedException.class, chatController::obterStatusBancoVetorial);
+        assertThrows(AccessDeniedException.class, () -> chatController.extrairLead(Map.of("texto", "lead")));
+        assertThrows(AccessDeniedException.class, () -> chatController.analisarSentimento(Map.of("texto", "ok")));
+        assertThrows(AccessDeniedException.class, () -> chatController.classificarTicket(Map.of("texto", "erro")));
     }
 
     @Test

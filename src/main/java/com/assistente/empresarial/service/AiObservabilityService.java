@@ -1,10 +1,14 @@
 package com.assistente.empresarial.service;
 
+import com.assistente.empresarial.dto.ObservabilityClientSummaryDTO;
 import com.assistente.empresarial.dto.ObservabilityMetricsDTO;
 import com.assistente.empresarial.dto.ObservabilityTimeseriesDTO;
 import com.assistente.empresarial.enuns.LlmProvider;
+import com.assistente.empresarial.enuns.PlanoEmpresa;
 import com.assistente.empresarial.model.ChatTrace;
+import com.assistente.empresarial.model.Empresa;
 import com.assistente.empresarial.repository.ChatTraceRepository;
+import com.assistente.empresarial.repository.EmpresaRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,18 +39,25 @@ public class AiObservabilityService {
     private static final double GEMINI_OUTPUT_COST_PER_MILLION = 0.30;  // Gemini 1.5/2.0 Flash output
 
     private final ChatTraceRepository chatTraceRepository;
+    private final EmpresaRepository empresaRepository;
     private final AtomicLong totalRequests = new AtomicLong(0);
     private final AtomicLong totalTokens = new AtomicLong(0);
     private final AtomicLong totalFallbacks = new AtomicLong(0);
     private final AtomicLong totalCacheHits = new AtomicLong(0);
 
     @Autowired
-    public AiObservabilityService(ChatTraceRepository chatTraceRepository) {
+    public AiObservabilityService(ChatTraceRepository chatTraceRepository,
+                                  @Autowired(required = false) EmpresaRepository empresaRepository) {
         this.chatTraceRepository = chatTraceRepository != null ? chatTraceRepository : new ChatTraceRepository();
+        this.empresaRepository = empresaRepository;
+    }
+
+    public AiObservabilityService(ChatTraceRepository chatTraceRepository) {
+        this(chatTraceRepository, null);
     }
 
     public AiObservabilityService() {
-        this.chatTraceRepository = new ChatTraceRepository();
+        this(new ChatTraceRepository(), null);
     }
 
     public double calcularCustoEstimadoUsd(LlmProvider provider, int inputTokens, int outputTokens) {
@@ -109,6 +120,151 @@ public class AiObservabilityService {
     public ObservabilityMetricsDTO getAggregatedMetrics() {
         Collection<ChatTrace> allTraces = chatTraceRepository.findAll();
         return buildAggregatedMetrics(allTraces);
+    }
+
+    public ObservabilityMetricsDTO getAggregatedMetrics(UUID empresaId, String rangeRaw) {
+        Collection<ChatTrace> traces = buscarTracesPorEscopoEPeriodo(empresaId, rangeRaw);
+        return buildAggregatedMetrics(traces);
+    }
+
+    /**
+     * Retorna o detalhamento consolidado de consumo de tokens, custo (real e projetado em nuvem),
+     * latência e saúde de IA para cada cliente (empresa), ordenado do maior para o menor gasto.
+     */
+    public List<ObservabilityClientSummaryDTO> getClientCostBreakdown(String rangeRaw) {
+        Collection<ChatTrace> traces = buscarTracesPorEscopoEPeriodo(null, rangeRaw);
+
+        Map<UUID, List<ChatTrace>> tracesPorEmpresa = new LinkedHashMap<>();
+        for (ChatTrace t : traces) {
+            if (t == null || t.getEmpresaId() == null) continue;
+            tracesPorEmpresa.computeIfAbsent(t.getEmpresaId(), k -> new ArrayList<>()).add(t);
+        }
+
+        Map<UUID, Empresa> empresasPorId = new LinkedHashMap<>();
+        if (empresaRepository != null) {
+            for (Empresa e : empresaRepository.findAll()) {
+                if (e != null && e.getId() != null) {
+                    empresasPorId.put(e.getId(), e);
+                }
+            }
+        }
+
+        Set<UUID> todosIds = new LinkedHashSet<>(empresasPorId.keySet());
+        todosIds.addAll(tracesPorEmpresa.keySet());
+
+        List<ObservabilityClientSummaryDTO> result = new ArrayList<>(todosIds.size());
+        double somaCustoReal = 0.0;
+        double somaCustoProjetado = 0.0;
+        long somaTokens = 0L;
+
+        for (UUID empId : todosIds) {
+            Empresa emp = empresasPorId.get(empId);
+            List<ChatTrace> empTraces = tracesPorEmpresa.getOrDefault(empId, Collections.emptyList());
+
+            ObservabilityClientSummaryDTO dto = new ObservabilityClientSummaryDTO();
+            dto.setEmpresaId(empId);
+
+            if (emp != null) {
+                PlanoEmpresa plano = emp.getPlano() != null ? emp.getPlano() : PlanoEmpresa.SIMPLES;
+                dto.setEmpresaNome(emp.getNome() != null ? emp.getNome() : "Empresa sem nome");
+                dto.setEmpresaSlug(emp.getSlug());
+                dto.setPlano(plano.name());
+                dto.setPlanoNome(plano.getNomeExibicao());
+                dto.setReceitaMensalBrl(plano.getPrecoMensalBrl() != null ? plano.getPrecoMensalBrl().doubleValue() : 0.0);
+                dto.setAtiva(emp.isStatus());
+                dto.setInteracoesConsumidasCiclo(emp.getInteracoesConsumidasCiclo());
+                dto.setLimiteInteracoesMensal(plano.getLimiteInteracoesMensal());
+            } else {
+                dto.setEmpresaNome("Cliente " + empId.toString().substring(0, 8));
+                dto.setPlano(PlanoEmpresa.SIMPLES.name());
+                dto.setPlanoNome(PlanoEmpresa.SIMPLES.getNomeExibicao());
+                dto.setReceitaMensalBrl(0.0);
+                dto.setAtiva(true);
+            }
+
+            if (!empTraces.isEmpty()) {
+                long reqs = empTraces.size();
+                long inTok = 0L, outTok = 0L, totTok = 0L, hits = 0L, fallbacks = 0L;
+                double cost = 0.0, projCost = 0.0;
+                List<Long> latencies = new ArrayList<>(empTraces.size());
+                LocalDateTime lastAt = null;
+
+                for (ChatTrace t : empTraces) {
+                    inTok += t.getInputTokens();
+                    outTok += t.getOutputTokens();
+                    totTok += t.getTotalTokens();
+                    if (t.isCacheHit()) hits++;
+                    if (t.isFallbackTriggered()) fallbacks++;
+                    cost += t.getEstimatedCostUsd();
+                    projCost += t.isCacheHit() ? 0.0 : calcularCustoProjetadoNuvemUsd(t.getInputTokens(), t.getOutputTokens());
+                    latencies.add(t.getTotalLatencyMs());
+                    if (t.getTimestamp() != null && (lastAt == null || t.getTimestamp().isAfter(lastAt))) {
+                        lastAt = t.getTimestamp();
+                    }
+                }
+
+                Collections.sort(latencies);
+                double avgLat = latencies.stream().mapToLong(Long::longValue).average().orElse(0.0);
+                int p95Idx = Math.max(0, (int) Math.ceil(latencies.size() * 0.95) - 1);
+
+                dto.setTotalRequests(reqs);
+                dto.setInputTokens(inTok);
+                dto.setOutputTokens(outTok);
+                dto.setTotalTokens(totTok);
+                dto.setEstimatedCostUsd(cost);
+                dto.setProjectedCloudCostUsd(projCost);
+                dto.setAvgLatencyMs(avgLat);
+                dto.setP95LatencyMs(latencies.get(p95Idx));
+                dto.setCacheHitRatePercent(((double) hits / reqs) * 100.0);
+                dto.setFallbackRatePercent(((double) fallbacks / reqs) * 100.0);
+                dto.setLastTraceAt(lastAt);
+
+                somaCustoReal += cost;
+                somaCustoProjetado += projCost;
+                somaTokens += totTok;
+            }
+
+            result.add(dto);
+        }
+
+        for (ObservabilityClientSummaryDTO dto : result) {
+            if (somaCustoReal > 0.0) {
+                dto.setCostSharePercent((dto.getEstimatedCostUsd() / somaCustoReal) * 100.0);
+            } else if (somaCustoProjetado > 0.0) {
+                dto.setCostSharePercent((dto.getProjectedCloudCostUsd() / somaCustoProjetado) * 100.0);
+            } else if (somaTokens > 0L) {
+                dto.setCostSharePercent(((double) dto.getTotalTokens() / somaTokens) * 100.0);
+            } else {
+                dto.setCostSharePercent(0.0);
+            }
+        }
+
+        result.sort(Comparator
+                .comparingDouble(ObservabilityClientSummaryDTO::getEstimatedCostUsd).reversed()
+                .thenComparing(Comparator.comparingDouble(ObservabilityClientSummaryDTO::getProjectedCloudCostUsd).reversed())
+                .thenComparing(Comparator.comparingLong(ObservabilityClientSummaryDTO::getTotalTokens).reversed())
+                .thenComparing(Comparator.comparingLong(ObservabilityClientSummaryDTO::getTotalRequests).reversed())
+                .thenComparing(d -> d.getEmpresaNome() != null ? d.getEmpresaNome().toLowerCase(Locale.ROOT) : ""));
+
+        return result;
+    }
+
+    private Collection<ChatTrace> buscarTracesPorEscopoEPeriodo(UUID empresaId, String rangeRaw) {
+        if (rangeRaw == null || rangeRaw.isBlank() || "all".equalsIgnoreCase(rangeRaw.trim())) {
+            return empresaId != null
+                    ? chatTraceRepository.findAllByEmpresaId(empresaId)
+                    : chatTraceRepository.findAll();
+        }
+        String range = normalizarRange(rangeRaw);
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime from = switch (range) {
+            case "1h" -> now.minusHours(1);
+            case "6h" -> now.minusHours(6);
+            case "7d" -> now.minusDays(7);
+            case "30d" -> now.minusDays(30);
+            default -> now.minusHours(24);
+        };
+        return chatTraceRepository.findByPeriod(empresaId, from, now.plusMinutes(1));
     }
 
     /**
@@ -421,29 +577,40 @@ public class AiObservabilityService {
         if (traces == null || traces.isEmpty()) {
             dto.setTotalRequests(0);
             dto.setTotalTokensConsumed(0);
+            dto.setInputTokens(0);
+            dto.setOutputTokens(0);
             dto.setAvgLatencyMs(0.0);
             dto.setP95LatencyMs(0.0);
             dto.setCacheHitRatePercent(0.0);
             dto.setFallbackRatePercent(0.0);
             dto.setTotalEstimatedCostUsd(0.0);
+            dto.setTotalProjectedCloudCostUsd(0.0);
             dto.setProviderDistribution(Collections.emptyMap());
             return dto;
         }
 
         long reqCount = traces.size();
         long tokensSum = 0L;
+        long inputSum = 0L;
+        long outputSum = 0L;
         long hits = 0L;
         long fallbacks = 0L;
         double totalCost = 0.0;
+        double totalProjectedCost = 0.0;
         List<Long> latencies = new ArrayList<>();
         Map<String, Long> providers = new HashMap<>();
 
         for (ChatTrace t : traces) {
             tokensSum += t.getTotalTokens();
+            inputSum += t.getInputTokens();
+            outputSum += t.getOutputTokens();
             if (t.isCacheHit()) hits++;
             if (t.isFallbackTriggered()) fallbacks++;
             latencies.add(t.getTotalLatencyMs());
             totalCost += t.getEstimatedCostUsd();
+            totalProjectedCost += t.isCacheHit()
+                    ? 0.0
+                    : calcularCustoProjetadoNuvemUsd(t.getInputTokens(), t.getOutputTokens());
 
             String prov = t.getProviderUsed() != null ? t.getProviderUsed().name() : "DESCONHECIDO";
             providers.put(prov, providers.getOrDefault(prov, 0L) + 1);
@@ -451,9 +618,12 @@ public class AiObservabilityService {
 
         dto.setTotalRequests(reqCount);
         dto.setTotalTokensConsumed(tokensSum);
+        dto.setInputTokens(inputSum);
+        dto.setOutputTokens(outputSum);
         dto.setCacheHitRatePercent(((double) hits / reqCount) * 100.0);
         dto.setFallbackRatePercent(((double) fallbacks / reqCount) * 100.0);
         dto.setTotalEstimatedCostUsd(totalCost);
+        dto.setTotalProjectedCloudCostUsd(totalProjectedCost);
         dto.setProviderDistribution(providers);
 
         Collections.sort(latencies);

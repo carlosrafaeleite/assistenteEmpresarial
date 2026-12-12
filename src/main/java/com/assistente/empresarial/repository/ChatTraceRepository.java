@@ -75,13 +75,14 @@ public class ChatTraceRepository {
     }
 
     public Collection<ChatTrace> findAll() {
-        if (jpaRepository != null && traceBuffer.isEmpty()) {
+        if (jpaRepository != null) {
             try {
-                List<ChatTrace> fromDb = jpaRepository.findAllByOrderByTimestampDesc(PageRequest.of(0, MAX_TRACES_HISTORY));
+                List<ChatTrace> fromDb = jpaRepository.findAllByOrderByTimestampDesc(PageRequest.of(0, 5000));
                 if (fromDb != null && !fromDb.isEmpty()) {
                     return fromDb;
                 }
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                log.debug("Fallback para buffer em memória ao consultar todos os traces: {}", e.getMessage());
             }
         }
         return traceBuffer;

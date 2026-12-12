@@ -504,11 +504,16 @@ public class SaasAdminService {
             if (request.getLimiteAssistentes() == null) {
                 empresa.setLimiteAssistentes(Math.max(empresa.getLimiteAssistentes(), novoPlano.getMaxAssistentes()));
             }
-            if (Boolean.TRUE.equals(request.getConcederFranquiaPlano())
-                    && empresa.getInteracoesDisponiveis() < novoPlano.getLimiteInteracoesMensal()) {
-                empresa.setInteracoesDisponiveis(novoPlano.getLimiteInteracoesMensal());
+            if (Boolean.TRUE.equals(request.getConcederFranquiaPlano())) {
+                if (empresa.getInteracoesDisponiveis() < novoPlano.getLimiteInteracoesMensal()) {
+                    empresa.setInteracoesDisponiveis(novoPlano.getLimiteInteracoesMensal());
+                }
                 empresa.setInteracoesConsumidasCiclo(0L);
-                empresa.setCicloRenovaEm(LocalDateTime.now().plusDays(30));
+                LocalDateTime agora = LocalDateTime.now();
+                LocalDateTime baseRenovacao = (empresa.getCicloRenovaEm() != null && empresa.getCicloRenovaEm().isAfter(agora))
+                        ? empresa.getCicloRenovaEm()
+                        : agora;
+                empresa.setCicloRenovaEm(baseRenovacao.plusDays(30));
             }
         }
 

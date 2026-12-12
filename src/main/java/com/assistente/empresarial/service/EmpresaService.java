@@ -3,6 +3,7 @@ package com.assistente.empresarial.service;
 import com.assistente.empresarial.dto.EmpresaRegistroRequestDTO;
 import com.assistente.empresarial.dto.EmpresaResponseDTO;
 import com.assistente.empresarial.dto.EmpresaUpdateRequestDTO;
+import com.assistente.empresarial.enuns.PermissaoFuncionario;
 import com.assistente.empresarial.enuns.PlanoEmpresa;
 import com.assistente.empresarial.enuns.TipoTransacaoCredito;
 import com.assistente.empresarial.exception.BusinessException;
@@ -14,6 +15,7 @@ import com.assistente.empresarial.model.Usuario;
 import com.assistente.empresarial.repository.CreditoTransacaoRepository;
 import com.assistente.empresarial.repository.EmpresaRepository;
 import com.assistente.empresarial.repository.UsuarioRepository;
+import com.assistente.empresarial.security.PermissaoAcessoService;
 import com.assistente.empresarial.security.SaasOwnerAuthorizationService;
 import com.assistente.empresarial.security.TenantContext;
 import org.modelmapper.ModelMapper;
@@ -27,6 +29,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -38,6 +41,9 @@ public class EmpresaService {
     private final PasswordEncoder passwordEncoder;
     private final ModelMapper modelMapper;
     private final SaasOwnerAuthorizationService saasOwnerAuthorizationService;
+
+    @Autowired(required = false)
+    private PermissaoAcessoService permissaoAcessoService;
     private final CreditoTransacaoRepository creditoTransacaoRepository;
     private final WidgetOriginValidatorService widgetOriginValidatorService;
     private final AuthService authService;
@@ -218,14 +224,11 @@ public class EmpresaService {
         return atualizarMeuPerfil(new EmpresaUpdateRequestDTO(dto.getNomeEmpresa(), dto.getRazaoSocial(), null));
     }
 
-    @Transactional
+    @Transactional(readOnly = true)
     public EmpresaResponseDTO obterMeuPerfil() {
         UUID empresaId = obterEmpresaIdContexto();
         Empresa empresa = empresaRepository.findById(empresaId)
                 .orElseThrow(() -> new ResourceNotFoundException("Empresa não encontrada."));
-        if (empresa.verificarERenovarCicloSeVencido()) {
-            empresa = empresaRepository.save(empresa);
-        }
         return toResponseDTO(empresa);
     }
 
@@ -540,6 +543,75 @@ public class EmpresaService {
         boolean isOwner = saasOwnerAuthorizationService != null
                 && saasOwnerAuthorizationService.isCurrentUserSaasOwner();
         dto.setSaasOwner(isOwner);
+
+        // Preenche perfil e permissões granulares do usuário autenticado (ADMIN vs FUNCIONARIO)
+        Optional<Usuario> usuarioAtualOpt = permissaoAcessoService != null
+                ? permissaoAcessoService.obterUsuarioAutenticado()
+                : Optional.empty();
+        if (usuarioAtualOpt.isPresent()) {
+            Usuario u = usuarioAtualOpt.get();
+            String perfilNorm = u.getPerfil() != null ? u.getPerfil().trim().toUpperCase() : "ADMIN";
+            dto.setUsuarioPerfil(perfilNorm);
+            dto.setUsuarioNome(u.getNome());
+            dto.setUsuarioEmail(u.getEmail());
+            if ("ADMIN".equals(perfilNorm)) {
+                dto.setPermissoes(java.util.Arrays.stream(PermissaoFuncionario.values())
+                        .map(Enum::name)
+                        .toList());
+                dto.setAcessoTodosAssistentes(true);
+                dto.setAssistentesPermitidos(java.util.Collections.emptyList());
+            } else {
+                dto.setPermissoes(u.getPermissoesList());
+                dto.setAcessoTodosAssistentes(u.isAcessoTodosAssistentes());
+                dto.setAssistentesPermitidos(u.getAssistentesPermitidosList());
+            }
+        } else {
+            dto.setUsuarioPerfil("ADMIN");
+            dto.setPermissoes(java.util.Arrays.stream(PermissaoFuncionario.values())
+                    .map(Enum::name)
+                    .toList());
+            dto.setAcessoTodosAssistentes(true);
+            dto.setAssistentesPermitidos(java.util.Collections.emptyList());
+        }
+
+        if (isOwner) {
+            dto.setPlanoVencido(false);
+            dto.setAvisoVencimentoProximo(false);
+            dto.setDiasParaVencimento(null);
+            dto.setStatusVencimento("ATIVO");
+            dto.setMensagemVencimento(null);
+        } else {
+            boolean vencido = empresa.isPlanoVencido();
+            boolean vencendo = empresa.isAvisoVencimentoProximo();
+            Long diasRestantes = empresa.calcularDiasParaVencimento();
+            dto.setPlanoVencido(vencido);
+            dto.setAvisoVencimentoProximo(vencendo);
+            dto.setDiasParaVencimento(diasRestantes);
+            dto.setStatusVencimento(empresa.getStatusVencimento());
+
+            String dataFmt = empresa.getCicloRenovaEm() != null
+                    ? empresa.getCicloRenovaEm().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+                    : null;
+
+            if (vencido) {
+                dto.setMensagemVencimento(dataFmt != null
+                        ? "Seu plano " + plano.getNomeExibicao() + " venceu em " + dataFmt
+                        + ". Renove seu plano ou escolha uma nova assinatura para reativar os assistentes de IA e liberar o painel."
+                        : "Seu plano está vencido. Renove ou escolha um plano para reativar os assistentes de IA.");
+            } else if (vencendo && diasRestantes != null) {
+                if (diasRestantes <= 1L) {
+                    dto.setMensagemVencimento("Atenção: seu plano " + plano.getNomeExibicao()
+                            + " vence em até 24h (" + dataFmt
+                            + "). Renove agora para evitar a pausa dos seus assistentes de IA.");
+                } else {
+                    dto.setMensagemVencimento("Atenção: seu plano " + plano.getNomeExibicao()
+                            + " vence em " + diasRestantes + " dias (" + dataFmt
+                            + "). Renove antecipadamente para manter seus assistentes ativos sem perder os dias restantes.");
+                }
+            } else {
+                dto.setMensagemVencimento(null);
+            }
+        }
         return dto;
     }
 

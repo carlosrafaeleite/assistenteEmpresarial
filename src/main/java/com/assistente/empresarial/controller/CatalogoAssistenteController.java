@@ -39,7 +39,7 @@ public class CatalogoAssistenteController {
     // =========================================================================
 
     @PatchMapping("/status")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_GERENCIAR_CATALOGO')")
     public ResponseEntity<AssistenteResponseDTO> atualizarStatusCatalogo(
             @PathVariable UUID assistenteId,
             @RequestBody Map<String, Object> body) {
@@ -73,7 +73,7 @@ public class CatalogoAssistenteController {
     }
 
     @PostMapping("/itens")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_GERENCIAR_CATALOGO')")
     public ResponseEntity<CatalogoItemResponseDTO> criarItem(
             @PathVariable UUID assistenteId,
             @Valid @RequestBody CatalogoItemRequestDTO request) {
@@ -81,7 +81,7 @@ public class CatalogoAssistenteController {
     }
 
     @PutMapping("/itens/{itemId}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_GERENCIAR_CATALOGO')")
     public ResponseEntity<CatalogoItemResponseDTO> atualizarItem(
             @PathVariable UUID assistenteId,
             @PathVariable UUID itemId,
@@ -90,7 +90,7 @@ public class CatalogoAssistenteController {
     }
 
     @DeleteMapping("/itens/{itemId}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_GERENCIAR_CATALOGO')")
     public ResponseEntity<Void> excluirItem(
             @PathVariable UUID assistenteId,
             @PathVariable UUID itemId) {
@@ -99,7 +99,7 @@ public class CatalogoAssistenteController {
     }
 
     @PatchMapping("/itens/{itemId}/estoque")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_GERENCIAR_CATALOGO')")
     public ResponseEntity<CatalogoItemResponseDTO> atualizarEstoque(
             @PathVariable UUID assistenteId,
             @PathVariable UUID itemId,
@@ -126,7 +126,7 @@ public class CatalogoAssistenteController {
     }
 
     @PostMapping(value = "/importar", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_GERENCIAR_CATALOGO')")
     public ResponseEntity<CatalogoImportacaoResponseDTO> importarCsv(
             @PathVariable UUID assistenteId,
             @RequestParam("file") MultipartFile file,
@@ -139,7 +139,7 @@ public class CatalogoAssistenteController {
     // =========================================================================
 
     @PostMapping("/itens/{itemId}/variacoes")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_GERENCIAR_CATALOGO')")
     public ResponseEntity<CatalogoVariacaoResponseDTO> adicionarVariacao(
             @PathVariable UUID assistenteId,
             @PathVariable UUID itemId,
@@ -149,7 +149,7 @@ public class CatalogoAssistenteController {
     }
 
     @PutMapping("/itens/{itemId}/variacoes/{variacaoId}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_GERENCIAR_CATALOGO')")
     public ResponseEntity<CatalogoVariacaoResponseDTO> atualizarVariacao(
             @PathVariable UUID assistenteId,
             @PathVariable UUID itemId,
@@ -159,7 +159,7 @@ public class CatalogoAssistenteController {
     }
 
     @DeleteMapping("/itens/{itemId}/variacoes/{variacaoId}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_GERENCIAR_CATALOGO')")
     public ResponseEntity<Void> removerVariacao(
             @PathVariable UUID assistenteId,
             @PathVariable UUID itemId,
@@ -173,7 +173,7 @@ public class CatalogoAssistenteController {
     // =========================================================================
 
     @PostMapping(value = "/itens/{itemId}/imagens", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_GERENCIAR_CATALOGO')")
     public ResponseEntity<CatalogoImagemResponseDTO> uploadImagem(
             @PathVariable UUID assistenteId,
             @PathVariable UUID itemId,
@@ -184,7 +184,7 @@ public class CatalogoAssistenteController {
     }
 
     @PostMapping("/itens/{itemId}/imagens/externa")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_GERENCIAR_CATALOGO')")
     public ResponseEntity<CatalogoImagemResponseDTO> adicionarImagemExterna(
             @PathVariable UUID assistenteId,
             @PathVariable UUID itemId,
@@ -194,7 +194,7 @@ public class CatalogoAssistenteController {
     }
 
     @PatchMapping("/itens/{itemId}/imagens/{imagemId}/principal")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_GERENCIAR_CATALOGO')")
     public ResponseEntity<CatalogoImagemResponseDTO> definirImagemPrincipal(
             @PathVariable UUID assistenteId,
             @PathVariable UUID itemId,
@@ -203,7 +203,7 @@ public class CatalogoAssistenteController {
     }
 
     @DeleteMapping("/itens/{itemId}/imagens/{imagemId}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_GERENCIAR_CATALOGO')")
     public ResponseEntity<Void> removerImagem(
             @PathVariable UUID assistenteId,
             @PathVariable UUID itemId,

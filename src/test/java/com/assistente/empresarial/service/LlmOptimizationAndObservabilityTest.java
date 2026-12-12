@@ -1,8 +1,10 @@
 package com.assistente.empresarial.service;
 
+import com.assistente.empresarial.dto.ObservabilityClientSummaryDTO;
 import com.assistente.empresarial.dto.ObservabilityMetricsDTO;
 import com.assistente.empresarial.dto.ObservabilityTimeseriesDTO;
 import com.assistente.empresarial.enuns.LlmProvider;
+import com.assistente.empresarial.enuns.PlanoEmpresa;
 import com.assistente.empresarial.model.*;
 import com.assistente.empresarial.repository.*;
 import dev.langchain4j.data.message.ChatMessage;
@@ -220,5 +222,71 @@ class LlmOptimizationAndObservabilityTest {
         assertTrue(ts.getSummary().getLatencySpikeCount() >= 1, "Deve detectar pico de latência");
         assertTrue(ts.getSummary().getTokenSpikeCount() >= 1, "Deve detectar pico de tokens");
         assertEquals(3, ts.getProviders().size(), "Deve detalhar Ollama, Gemini e OpenAI");
+    }
+
+    @Test
+    void deveGerarBreakdownDeGastosPorClienteOrdenadoDoMaiorParaOMenor() {
+        EmpresaRepository empresaRepo = mock(EmpresaRepository.class);
+        UUID idClinica = UUID.randomUUID();
+        UUID idLoja = UUID.randomUUID();
+        UUID idSemUso = UUID.randomUUID();
+
+        Empresa clinica = new Empresa();
+        clinica.setId(idClinica);
+        clinica.setNome("Clínica Vida");
+        clinica.setSlug("clinica-vida");
+        clinica.setPlano(PlanoEmpresa.PROFISSIONAL);
+        clinica.setStatus(true);
+
+        Empresa loja = new Empresa();
+        loja.setId(idLoja);
+        loja.setNome("Loja Alpha");
+        loja.setSlug("loja-alpha");
+        loja.setPlano(PlanoEmpresa.START);
+        loja.setStatus(true);
+
+        Empresa semUso = new Empresa();
+        semUso.setId(idSemUso);
+        semUso.setNome("Escritório Novo");
+        semUso.setSlug("escritorio-novo");
+        semUso.setPlano(PlanoEmpresa.SIMPLES);
+        semUso.setStatus(true);
+
+        when(empresaRepo.findAll()).thenReturn(List.of(clinica, loja, semUso));
+
+        AiObservabilityService obs = new AiObservabilityService(new ChatTraceRepository(), empresaRepo);
+        LocalDateTime agora = LocalDateTime.now();
+
+        ChatTrace t1 = new ChatTrace();
+        t1.setEmpresaId(idLoja);
+        t1.setTimestamp(agora.minusHours(2));
+        t1.setProviderUsed(LlmProvider.OPENAI);
+        t1.setInputTokens(4000);
+        t1.setOutputTokens(1000);
+        t1.setTotalTokens(5000);
+        t1.setTotalLatencyMs(1200);
+        obs.recordTrace(t1);
+
+        ChatTrace t2 = new ChatTrace();
+        t2.setEmpresaId(idClinica);
+        t2.setTimestamp(agora.minusHours(1));
+        t2.setProviderUsed(LlmProvider.OPENAI);
+        t2.setInputTokens(1000);
+        t2.setOutputTokens(200);
+        t2.setTotalTokens(1200);
+        t2.setTotalLatencyMs(800);
+        obs.recordTrace(t2);
+
+        List<ObservabilityClientSummaryDTO> breakdown = obs.getClientCostBreakdown("24h");
+        assertEquals(3, breakdown.size());
+        assertEquals("Loja Alpha", breakdown.get(0).getEmpresaNome());
+        assertEquals(89.90, breakdown.get(0).getReceitaMensalBrl(), 0.01);
+        assertEquals("Clínica Vida", breakdown.get(1).getEmpresaNome());
+        assertEquals(179.90, breakdown.get(1).getReceitaMensalBrl(), 0.01);
+        assertEquals("Escritório Novo", breakdown.get(2).getEmpresaNome());
+        assertEquals(0L, breakdown.get(2).getTotalRequests());
+        assertEquals(100.0,
+                breakdown.get(0).getCostSharePercent() + breakdown.get(1).getCostSharePercent() + breakdown.get(2).getCostSharePercent(),
+                0.01, "Soma dos percentuais de custo deve fechar em 100%");
     }
 }

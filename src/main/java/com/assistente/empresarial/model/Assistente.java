@@ -6,7 +6,10 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 @Entity
-@Table(name = "assistente")
+@Table(
+	name = "assistente",
+	uniqueConstraints = @UniqueConstraint(name = "uk_assistente_empresa_slug", columnNames = {"empresa_id", "slug"})
+)
 public class Assistente {
 
 	@Id
@@ -49,7 +52,7 @@ public class Assistente {
 	@Column(name = "updated_at")
 	private LocalDateTime updatedAt = LocalDateTime.now();
 
-	@Column(nullable = false, unique = true) // Ou unique por empresa, dependendo da tua regra
+	@Column(nullable = false)
 	private String slug;
 
 	@Column(name = "senha")
@@ -116,6 +119,22 @@ public class Assistente {
 
 	@Column(name = "chatwoot_ativo", nullable = false, columnDefinition = "boolean default false")
 	private Boolean chatwootAtivo = false;
+
+	// Separação de Canais: Widget no Site vs IA Direto no WhatsApp (via Chatwoot Agent Bot)
+	@Column(name = "widget_ativo", nullable = false, columnDefinition = "boolean default true")
+	private Boolean widgetAtivo = true;
+
+	@Column(name = "whatsapp_ia_direta_ativo", nullable = false, columnDefinition = "boolean default false")
+	private Boolean whatsappIaDiretaAtivo = false;
+
+	@Column(name = "whatsapp_mensagem_transbordo", length = 500)
+	private String whatsappMensagemTransbordo;
+
+	@Column(name = "whatsapp_debounce_segundos", nullable = false, columnDefinition = "integer default 4")
+	private Integer whatsappDebounceSegundos = 4;
+
+	@Column(name = "whatsapp_transbordo_team_id", length = 50)
+	private String whatsappTransbordoTeamId;
 
 	public Assistente() {
 	}
@@ -442,5 +461,66 @@ public class Assistente {
 
 	public boolean isChatwootPronto() {
 		return isChatwootAtivo() && hasChatwootConfigurado();
+	}
+
+	public boolean isWidgetAtivo() {
+		return !Boolean.FALSE.equals(widgetAtivo);
+	}
+
+	public Boolean getWidgetAtivo() {
+		return isWidgetAtivo();
+	}
+
+	public void setWidgetAtivo(Boolean widgetAtivo) {
+		this.widgetAtivo = !Boolean.FALSE.equals(widgetAtivo);
+	}
+
+	public boolean isWhatsappTransbordoAtivo() {
+		return isWhatsappAtivo();
+	}
+
+	public boolean isWhatsappIaDiretaAtivo() {
+		return Boolean.TRUE.equals(whatsappIaDiretaAtivo);
+	}
+
+	public Boolean getWhatsappIaDiretaAtivo() {
+		return isWhatsappIaDiretaAtivo();
+	}
+
+	public void setWhatsappIaDiretaAtivo(Boolean whatsappIaDiretaAtivo) {
+		this.whatsappIaDiretaAtivo = Boolean.TRUE.equals(whatsappIaDiretaAtivo);
+	}
+
+	public String getWhatsappMensagemTransbordo() {
+		return whatsappMensagemTransbordo;
+	}
+
+	public void setWhatsappMensagemTransbordo(String whatsappMensagemTransbordo) {
+		this.whatsappMensagemTransbordo = whatsappMensagemTransbordo;
+	}
+
+	public Integer getWhatsappDebounceSegundos() {
+		return whatsappDebounceSegundos != null ? whatsappDebounceSegundos : 4;
+	}
+
+	public int getWhatsappDebounceSegundosEfetivo() {
+		int v = getWhatsappDebounceSegundos();
+		return Math.max(0, Math.min(15, v));
+	}
+
+	public void setWhatsappDebounceSegundos(Integer whatsappDebounceSegundos) {
+		if (whatsappDebounceSegundos == null) {
+			this.whatsappDebounceSegundos = 4;
+		} else {
+			this.whatsappDebounceSegundos = Math.max(0, Math.min(15, whatsappDebounceSegundos));
+		}
+	}
+
+	public String getWhatsappTransbordoTeamId() {
+		return whatsappTransbordoTeamId;
+	}
+
+	public void setWhatsappTransbordoTeamId(String whatsappTransbordoTeamId) {
+		this.whatsappTransbordoTeamId = whatsappTransbordoTeamId;
 	}
 }

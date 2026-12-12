@@ -316,10 +316,16 @@ public class MercadoPagoBillingService {
 
                 long saldoAnterior = empresa.getInteracoesDisponiveis();
                 if (pedido.getTipo() == TipoPedidoPagamento.UPGRADE_PLANO && pedido.getPlanoAlvo() != null) {
+                    LocalDateTime agora = LocalDateTime.now();
+                    boolean renovacaoAntecipada = empresa.getCicloRenovaEm() != null
+                            && empresa.getCicloRenovaEm().isAfter(agora);
+                    LocalDateTime novoVencimento = renovacaoAntecipada
+                            ? empresa.getCicloRenovaEm().plusDays(30)
+                            : agora.plusDays(30);
                     empresa.setPlano(pedido.getPlanoAlvo());
                     empresa.setLimiteAssistentes(Math.max(empresa.getLimiteAssistentes(), pedido.getPlanoAlvo().getMaxAssistentes()));
                     empresa.setInteracoesConsumidasCiclo(0L);
-                    empresa.setCicloRenovaEm(LocalDateTime.now().plusDays(30));
+                    empresa.setCicloRenovaEm(novoVencimento);
                 }
                 if (pedido.getTokensCreditados() > 0) {
                     empresa.setInteracoesDisponiveis(saldoAnterior + pedido.getTokensCreditados());

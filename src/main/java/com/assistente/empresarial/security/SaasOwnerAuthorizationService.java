@@ -60,6 +60,10 @@ public class SaasOwnerAuthorizationService {
                 .orElse(false);
     }
 
+    public boolean isSaasOwnerEmpresa(Empresa empresa) {
+        return empresa != null && matchesOwnerEmpresa(empresa.getNome());
+    }
+
     public boolean isCurrentUserSaasOwner() {
         return getAuthenticatedOwner().isPresent();
     }

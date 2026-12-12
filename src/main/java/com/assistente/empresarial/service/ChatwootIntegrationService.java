@@ -234,6 +234,107 @@ public class ChatwootIntegrationService {
         return prefixarPublicApiUrl(path);
     }
 
+    /**
+     * Monta a URL pronta do Agent Bot do Chatwoot (IA Direto no WhatsApp) para um assistente específico.
+     * Reaproveita o secret individual do assistente ou, se vazio, o secret da conexão da empresa.
+     */
+    public String montarAgentBotUrl(Empresa empresa, Assistente assistente) {
+        if (empresa == null || empresa.getSlug() == null || empresa.getSlug().isBlank()
+                || assistente == null || assistente.getSlug() == null || assistente.getSlug().isBlank()) {
+            return null;
+        }
+        String slugLimpo = assistente.getSlug().trim().replaceAll("^/+", "");
+        String path = "/api/webhooks/chatwoot/bot/"
+                + URLEncoder.encode(empresa.getSlug(), StandardCharsets.UTF_8)
+                + "/"
+                + URLEncoder.encode(slugLimpo, StandardCharsets.UTF_8);
+        String secret = (assistente.getChatwootWebhookSecret() != null && !assistente.getChatwootWebhookSecret().isBlank())
+                ? assistente.getChatwootWebhookSecret()
+                : empresa.getChatwootWebhookSecret();
+        if (secret != null && !secret.isBlank()) {
+            path += "?token=" + URLEncoder.encode(secret, StandardCharsets.UTF_8);
+        }
+        return prefixarPublicApiUrl(path);
+    }
+
+    /**
+     * Resolve a conexão efetiva do Chatwoot para um Assistente (precedência: individual > empresa).
+     * Retorna cópia transiente em memória com credenciais, Inbox ID e Team ID já resolvidos.
+     */
+    public Optional<Empresa> resolverEmpresaEfetivaChatwoot(Empresa empresa, Assistente assistente) {
+        if (empresa == null || assistente == null) {
+            return Optional.empty();
+        }
+        boolean usarIndividual = assistente.isChatwootPronto();
+        boolean usarEmpresa = !usarIndividual && empresa.isChatwootPronto();
+        if (!usarIndividual && !usarEmpresa) {
+            return Optional.empty();
+        }
+
+        Empresa efetiva = new Empresa();
+        efetiva.setId(empresa.getId());
+        efetiva.setNome(empresa.getNome() + " • " + assistente.getNome());
+        efetiva.setSlug(empresa.getSlug());
+        efetiva.setChatwootUrl(usarIndividual ? assistente.getChatwootUrl() : empresa.getChatwootUrl());
+        efetiva.setChatwootAccountId(usarIndividual ? assistente.getChatwootAccountId() : empresa.getChatwootAccountId());
+        efetiva.setChatwootApiToken(usarIndividual ? assistente.getChatwootApiToken() : empresa.getChatwootApiToken());
+        efetiva.setChatwootInboxId(resolverInboxIdEfetiva(empresa, assistente));
+        efetiva.setChatwootTeamId(resolverTeamIdEfetivo(empresa, assistente));
+        String secret = (assistente.getChatwootWebhookSecret() != null && !assistente.getChatwootWebhookSecret().isBlank())
+                ? assistente.getChatwootWebhookSecret()
+                : empresa.getChatwootWebhookSecret();
+        efetiva.setChatwootWebhookSecret(secret);
+        efetiva.setChatwootAtivo(true);
+        efetiva.setTelegramBotToken(assistente.isTelegramProntoParaNotificar() ? assistente.getTelegramBotToken() : empresa.getTelegramBotToken());
+        efetiva.setTelegramChatId(assistente.isTelegramProntoParaNotificar() ? assistente.getTelegramChatId() : empresa.getTelegramChatId());
+        efetiva.setTelegramAtivo(assistente.isTelegramProntoParaNotificar() || empresa.isTelegramProntoParaNotificar());
+        return Optional.of(efetiva);
+    }
+
+    public String resolverInboxIdEfetiva(Empresa empresa, Assistente assistente) {
+        if (assistente != null && assistente.getChatwootInboxId() != null && !assistente.getChatwootInboxId().isBlank()) {
+            return assistente.getChatwootInboxId().trim();
+        }
+        if (empresa != null && empresa.getChatwootInboxId() != null && !empresa.getChatwootInboxId().isBlank()) {
+            return empresa.getChatwootInboxId().trim();
+        }
+        return null;
+    }
+
+    public String resolverTeamIdEfetivo(Empresa empresa, Assistente assistente) {
+        if (assistente != null && assistente.getWhatsappTransbordoTeamId() != null && !assistente.getWhatsappTransbordoTeamId().isBlank()) {
+            return assistente.getWhatsappTransbordoTeamId().trim();
+        }
+        if (assistente != null && assistente.getChatwootTeamId() != null && !assistente.getChatwootTeamId().isBlank()) {
+            return assistente.getChatwootTeamId().trim();
+        }
+        if (empresa != null && empresa.getChatwootTeamId() != null && !empresa.getChatwootTeamId().isBlank()) {
+            return empresa.getChatwootTeamId().trim();
+        }
+        return null;
+    }
+
+    /**
+     * Chave normalizada que identifica unicamente uma Inbox de Chatwoot (url|accountId|inboxId)
+     * para garantir que apenas 1 assistente atenda com IA direta por Inbox.
+     */
+    public String montarChaveConexaoInbox(Empresa empresa, Assistente assistente) {
+        Optional<Empresa> efetivaOpt = resolverEmpresaEfetivaChatwoot(empresa, assistente);
+        if (efetivaOpt.isEmpty()) {
+            return null;
+        }
+        Empresa ef = efetivaOpt.get();
+        String urlNorm;
+        try {
+            urlNorm = validarENormalizarUrl(ef.getChatwootUrl()).toLowerCase(Locale.ROOT);
+        } catch (Exception e) {
+            urlNorm = ef.getChatwootUrl() != null ? ef.getChatwootUrl().trim().toLowerCase(Locale.ROOT) : "";
+        }
+        String account = ef.getChatwootAccountId() != null ? ef.getChatwootAccountId().trim() : "";
+        String inbox = ef.getChatwootInboxId() != null ? ef.getChatwootInboxId().trim() : "*";
+        return urlNorm + "|" + account + "|" + inbox;
+    }
+
     private String prefixarPublicApiUrl(String path) {
         if (publicApiUrl != null && !publicApiUrl.isBlank()) {
             String base = publicApiUrl.trim();
@@ -647,7 +748,43 @@ public class ChatwootIntegrationService {
         }
     }
 
-    private void aplicarEtiquetasSeguro(Empresa empresa, Long chatwootConversationId, List<String> labels) {
+    /**
+     * Envia uma resposta pública (visível ao cliente no WhatsApp) na conversa do Chatwoot.
+     */
+    public ChatwootApiResult enviarMensagemPublica(Empresa empresa, Long chatwootConversationId, String conteudo) {
+        String baseUrl = validarENormalizarUrl(empresa.getChatwootUrl());
+        String accountId = empresa.getChatwootAccountId().trim();
+        String url = baseUrl + "/api/v1/accounts/" + accountId + "/conversations/" + chatwootConversationId + "/messages";
+
+        try {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("content", conteudo);
+            payload.put("message_type", "outgoing");
+            payload.put("private", false);
+            String json = objectMapper.writeValueAsString(payload);
+            return transport.postJson(url, empresa.getChatwootApiToken(), json);
+        } catch (Exception e) {
+            return new ChatwootApiResult(false, 0, "", "Erro ao serializar mensagem pública: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Altera o status da conversa no Chatwoot (ex: "open" para transferir da fila pending do Bot para atendimento humano).
+     */
+    public ChatwootApiResult alterarStatusConversa(Empresa empresa, Long chatwootConversationId, String novoStatus) {
+        String baseUrl = validarENormalizarUrl(empresa.getChatwootUrl());
+        String accountId = empresa.getChatwootAccountId().trim();
+        String url = baseUrl + "/api/v1/accounts/" + accountId + "/conversations/" + chatwootConversationId + "/toggle_status";
+
+        try {
+            String json = objectMapper.writeValueAsString(Map.of("status", novoStatus));
+            return transport.postJson(url, empresa.getChatwootApiToken(), json);
+        } catch (Exception e) {
+            return new ChatwootApiResult(false, 0, "", "Erro ao serializar alteração de status: " + e.getMessage());
+        }
+    }
+
+    public void aplicarEtiquetasSeguro(Empresa empresa, Long chatwootConversationId, List<String> labels) {
         try {
             String baseUrl = validarENormalizarUrl(empresa.getChatwootUrl());
             String url = baseUrl + "/api/v1/accounts/" + empresa.getChatwootAccountId().trim()
@@ -659,7 +796,7 @@ public class ChatwootIntegrationService {
         }
     }
 
-    private void atribuirEquipeSeguro(Empresa empresa, Long chatwootConversationId, String teamId) {
+    public void atribuirEquipeSeguro(Empresa empresa, Long chatwootConversationId, String teamId) {
         try {
             String baseUrl = validarENormalizarUrl(empresa.getChatwootUrl());
             String url = baseUrl + "/api/v1/accounts/" + empresa.getChatwootAccountId().trim()
@@ -671,10 +808,10 @@ public class ChatwootIntegrationService {
         }
     }
 
-    private void atualizarAtributosCustomizadosSeguro(Empresa empresa,
-                                                      Long chatwootConversationId,
-                                                      String protocolo,
-                                                      Conversa conversa) {
+    public void atualizarAtributosCustomizadosSeguro(Empresa empresa,
+                                                     Long chatwootConversationId,
+                                                     String protocolo,
+                                                     Conversa conversa) {
         try {
             String baseUrl = validarENormalizarUrl(empresa.getChatwootUrl());
             String url = baseUrl + "/api/v1/accounts/" + empresa.getChatwootAccountId().trim()
@@ -711,7 +848,7 @@ public class ChatwootIntegrationService {
         return Optional.empty();
     }
 
-    private boolean validarSecretWebhook(String esperado, String recebido) {
+    public boolean validarSecretWebhook(String esperado, String recebido) {
         if (esperado == null || esperado.isBlank()) {
             return true;
         }

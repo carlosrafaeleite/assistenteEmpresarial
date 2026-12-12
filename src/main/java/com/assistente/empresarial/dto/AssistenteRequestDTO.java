@@ -37,6 +37,16 @@ public class AssistenteRequestDTO {
 
 	private String fusoHorario;
 
+	private Boolean widgetAtivo;
+
+	private Boolean whatsappIaDiretaAtivo;
+
+	private String whatsappMensagemTransbordo;
+
+	private Integer whatsappDebounceSegundos;
+
+	private String whatsappTransbordoTeamId;
+
 	public AssistenteRequestDTO() {}
 
 	public String getNome() {
@@ -157,5 +167,45 @@ public class AssistenteRequestDTO {
 
 	public void setFusoHorario(String fusoHorario) {
 		this.fusoHorario = fusoHorario;
+	}
+
+	public Boolean getWidgetAtivo() {
+		return widgetAtivo;
+	}
+
+	public void setWidgetAtivo(Boolean widgetAtivo) {
+		this.widgetAtivo = widgetAtivo;
+	}
+
+	public Boolean getWhatsappIaDiretaAtivo() {
+		return whatsappIaDiretaAtivo;
+	}
+
+	public void setWhatsappIaDiretaAtivo(Boolean whatsappIaDiretaAtivo) {
+		this.whatsappIaDiretaAtivo = whatsappIaDiretaAtivo;
+	}
+
+	public String getWhatsappMensagemTransbordo() {
+		return whatsappMensagemTransbordo;
+	}
+
+	public void setWhatsappMensagemTransbordo(String whatsappMensagemTransbordo) {
+		this.whatsappMensagemTransbordo = whatsappMensagemTransbordo;
+	}
+
+	public Integer getWhatsappDebounceSegundos() {
+		return whatsappDebounceSegundos;
+	}
+
+	public void setWhatsappDebounceSegundos(Integer whatsappDebounceSegundos) {
+		this.whatsappDebounceSegundos = whatsappDebounceSegundos;
+	}
+
+	public String getWhatsappTransbordoTeamId() {
+		return whatsappTransbordoTeamId;
+	}
+
+	public void setWhatsappTransbordoTeamId(String whatsappTransbordoTeamId) {
+		this.whatsappTransbordoTeamId = whatsappTransbordoTeamId;
 	}
 }

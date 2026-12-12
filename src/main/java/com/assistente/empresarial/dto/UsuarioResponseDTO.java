@@ -1,6 +1,8 @@
 package com.assistente.empresarial.dto;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 public class UsuarioResponseDTO {
@@ -12,6 +14,9 @@ public class UsuarioResponseDTO {
 	private boolean status;
 	private LocalDateTime createdAt;
 	private boolean saasOwner;
+	private List<String> permissoes = new ArrayList<>();
+	private boolean acessoTodosAssistentes = true;
+	private List<UUID> assistentesPermitidos = new ArrayList<>();
 
 	// Getters e Setters necessários para o ModelMapper
 	public UUID getId() {
@@ -76,5 +81,29 @@ public class UsuarioResponseDTO {
 
 	public void setSaasOwner(boolean saasOwner) {
 		this.saasOwner = saasOwner;
+	}
+
+	public List<String> getPermissoes() {
+		return permissoes;
+	}
+
+	public void setPermissoes(List<String> permissoes) {
+		this.permissoes = permissoes != null ? permissoes : new ArrayList<>();
+	}
+
+	public boolean isAcessoTodosAssistentes() {
+		return acessoTodosAssistentes;
+	}
+
+	public void setAcessoTodosAssistentes(boolean acessoTodosAssistentes) {
+		this.acessoTodosAssistentes = acessoTodosAssistentes;
+	}
+
+	public List<UUID> getAssistentesPermitidos() {
+		return assistentesPermitidos;
+	}
+
+	public void setAssistentesPermitidos(List<UUID> assistentesPermitidos) {
+		this.assistentesPermitidos = assistentesPermitidos != null ? assistentesPermitidos : new ArrayList<>();
 	}
 }

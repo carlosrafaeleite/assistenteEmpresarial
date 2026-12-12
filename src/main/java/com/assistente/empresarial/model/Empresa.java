@@ -3,6 +3,7 @@ package com.assistente.empresarial.model;
 import com.assistente.empresarial.enuns.PlanoEmpresa;
 import jakarta.persistence.*;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
@@ -252,21 +253,59 @@ public class Empresa {
 		this.cicloRenovaEm = cicloRenovaEm;
 	}
 
+	public static final int DIAS_AVISO_VENCIMENTO = 5;
+
 	/**
-	 * Renova automaticamente a franquia mensal do plano caso o ciclo de 30 dias tenha vencido.
-	 * Retorna true se houve renovação para permitir persistência.
+	 * Mantido por compatibilidade de assinatura, mas desativado por regra de negócio:
+	 * a renovação do ciclo mensal agora exige confirmação de pagamento (ou liberação administrativa),
+	 * impedindo renovação gratuita automática após o vencimento.
 	 */
 	public boolean verificarERenovarCicloSeVencido() {
-		LocalDateTime agora = LocalDateTime.now();
-		if (cicloRenovaEm != null && agora.isAfter(cicloRenovaEm)) {
-			this.interacoesConsumidasCiclo = 0L;
-			long franquiaMensal = getPlano().getLimiteInteracoesMensal();
-			setInteracoesDisponiveis(Math.max(getInteracoesDisponiveis(), franquiaMensal));
-			this.cicloRenovaEm = agora.plusDays(30);
-			this.updatedAt = agora;
-			return true;
-		}
 		return false;
+	}
+
+	/**
+	 * Indica se o prazo de vigência do ciclo atual (cicloRenovaEm) já venceu.
+	 */
+	public boolean isPlanoVencido() {
+		return cicloRenovaEm != null && LocalDateTime.now().isAfter(cicloRenovaEm);
+	}
+
+	/**
+	 * Calcula quantos dias faltam para o vencimento do ciclo atual.
+	 * Retorna null se não houver data configurada, 0 se já estiver vencido, ou >= 1 dia se ainda vigente.
+	 */
+	public Long calcularDiasParaVencimento() {
+		if (cicloRenovaEm == null) {
+			return null;
+		}
+		LocalDateTime agora = LocalDateTime.now();
+		if (agora.isAfter(cicloRenovaEm)) {
+			return 0L;
+		}
+		long horasRestantes = Duration.between(agora, cicloRenovaEm).toHours();
+		return Math.max(1L, (horasRestantes + 23L) / 24L);
+	}
+
+	/**
+	 * Retorna true quando o plano ainda está ativo, mas faltam entre 1 e 5 dias para vencer.
+	 */
+	public boolean isAvisoVencimentoProximo() {
+		if (isPlanoVencido()) {
+			return false;
+		}
+		Long dias = calcularDiasParaVencimento();
+		return dias != null && dias <= DIAS_AVISO_VENCIMENTO;
+	}
+
+	public String getStatusVencimento() {
+		if (isPlanoVencido()) {
+			return "VENCIDO";
+		}
+		if (isAvisoVencimentoProximo()) {
+			return "VENCENDO";
+		}
+		return "ATIVO";
 	}
 
 	public String getDominiosPermitidos() {

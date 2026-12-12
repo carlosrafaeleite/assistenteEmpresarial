@@ -10,7 +10,10 @@ public class ObservabilityMetricsDTO {
     private double cacheHitRatePercent;
     private double fallbackRatePercent;
     private long totalTokensConsumed;
+    private long inputTokens;
+    private long outputTokens;
     private double totalEstimatedCostUsd;
+    private double totalProjectedCloudCostUsd;
     private Map<String, Long> providerDistribution;
 
     public ObservabilityMetricsDTO() {
@@ -64,12 +67,36 @@ public class ObservabilityMetricsDTO {
         this.totalTokensConsumed = totalTokensConsumed;
     }
 
+    public long getInputTokens() {
+        return inputTokens;
+    }
+
+    public void setInputTokens(long inputTokens) {
+        this.inputTokens = inputTokens;
+    }
+
+    public long getOutputTokens() {
+        return outputTokens;
+    }
+
+    public void setOutputTokens(long outputTokens) {
+        this.outputTokens = outputTokens;
+    }
+
     public double getTotalEstimatedCostUsd() {
         return totalEstimatedCostUsd;
     }
 
     public void setTotalEstimatedCostUsd(double totalEstimatedCostUsd) {
         this.totalEstimatedCostUsd = totalEstimatedCostUsd;
+    }
+
+    public double getTotalProjectedCloudCostUsd() {
+        return totalProjectedCloudCostUsd;
+    }
+
+    public void setTotalProjectedCloudCostUsd(double totalProjectedCloudCostUsd) {
+        this.totalProjectedCloudCostUsd = totalProjectedCloudCostUsd;
     }
 
     public Map<String, Long> getProviderDistribution() {

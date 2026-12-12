@@ -35,6 +35,10 @@
     .then(res => res.ok ? res.json() : Promise.reject('Configuração indisponível'))
     .then(data => {
       config = { ...config, ...data };
+      if (config.widgetAtivo === false) {
+        console.info('[AI Widget] Widget desativado nas configurações deste assistente.');
+        return;
+      }
       initWidget();
     })
     .catch(err => {

@@ -4,6 +4,7 @@ import com.assistente.empresarial.dto.AssistenteRequestDTO;
 import com.assistente.empresarial.dto.AssistenteResponseDTO;
 import com.assistente.empresarial.enuns.ModoIdentificacaoChat;
 import com.assistente.empresarial.exception.BusinessException;
+import com.assistente.empresarial.exception.ConflictException;
 import com.assistente.empresarial.exception.ResourceNotFoundException;
 import com.assistente.empresarial.model.Assistente;
 import com.assistente.empresarial.model.CatalogoItemImagem;
@@ -16,6 +17,7 @@ import com.assistente.empresarial.repository.CatalogoItemRepository;
 import com.assistente.empresarial.repository.DocumentoRepository;
 import com.assistente.empresarial.repository.EmpresaRepository;
 import com.assistente.empresarial.repository.ProfissionalAgendaRepository;
+import com.assistente.empresarial.security.PermissaoAcessoService;
 import com.assistente.empresarial.security.TenantContext;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.store.embedding.EmbeddingStore;
@@ -54,6 +56,9 @@ public class AssistenteService {
     private final ChatwootIntegrationService chatwootIntegrationService;
     private final CatalogoItemRepository catalogoItemRepository;
     private final CatalogoItemImagemRepository catalogoItemImagemRepository;
+
+    @Autowired(required = false)
+    private PermissaoAcessoService permissaoAcessoService;
 
     @Autowired
     public AssistenteService(AssistenteRepository assistenteRepository,
@@ -138,14 +143,22 @@ public class AssistenteService {
             );
         }
 
-        // 3. Criar o assistente
+        // 3. Validar unicidade do slug dentro da empresa (multi-tenant)
+        String slugNormalizado = request.getSlug() != null
+                ? request.getSlug().trim().replaceAll("^/+", "")
+                : "";
+        if (slugNormalizado.isEmpty()) {
+            throw new BusinessException("O slug do assistente é obrigatório.");
+        }
+        if (assistenteRepository.findBySlugAndEmpresaId(slugNormalizado, empresaId).isPresent()) {
+            throw new ConflictException(
+                    "Já existe um assistente com o slug \"" + slugNormalizado + "\" nesta empresa. Escolha outro slug.");
+        }
+
+        // 4. Criar o assistente
         Assistente assistente = modelMapper.map(request, Assistente.class);
         assistente.setEmpresaId(empresaId);
-
-        // FORÇA O MAPEAMENTO DO SLUG PARA EVITAR O ERRO DE NULL
-        if (request.getSlug() != null && !request.getSlug().isEmpty()) {
-            assistente.setSlug(request.getSlug());
-        }
+        assistente.setSlug(slugNormalizado);
 
         // Configuração de senha opcional
         if (request.getSenha() != null && !request.getSenha().trim().isEmpty()) {
@@ -162,6 +175,20 @@ public class AssistenteService {
         if (request.getCatalogoAtivo() != null) {
             assistente.setCatalogoAtivo(request.getCatalogoAtivo());
         }
+        if (request.getWidgetAtivo() != null) {
+            assistente.setWidgetAtivo(request.getWidgetAtivo());
+        }
+        if (request.getWhatsappMensagemTransbordo() != null) {
+            String msg = request.getWhatsappMensagemTransbordo().trim();
+            assistente.setWhatsappMensagemTransbordo(msg.isEmpty() ? null : msg);
+        }
+        if (request.getWhatsappDebounceSegundos() != null) {
+            assistente.setWhatsappDebounceSegundos(request.getWhatsappDebounceSegundos());
+        }
+        if (request.getWhatsappTransbordoTeamId() != null && !request.getWhatsappTransbordoTeamId().isBlank()) {
+            assistente.setWhatsappTransbordoTeamId(
+                    chatwootIntegrationService.validarIdNumerico(request.getWhatsappTransbordoTeamId(), "Team ID", false));
+        }
 
         Assistente salvo = assistenteRepository.save(assistente);
         return toDTO(salvo);
@@ -171,6 +198,7 @@ public class AssistenteService {
         UUID empresaId = obterEmpresaIdContexto();
         return assistenteRepository.findByEmpresaId(empresaId)
                 .stream()
+                .filter(a -> permissaoAcessoService == null || permissaoAcessoService.podeAcessarAssistente(a.getId()))
                 .map(this::toDTO)
                 .collect(Collectors.toList());
     }
@@ -187,9 +215,16 @@ public class AssistenteService {
         assistente.setDescricao(request.getDescricao());
         assistente.setPromptSistema(request.getPromptSistema());
 
-        // Garante que o slug é atualizado
-        if (request.getSlug() != null && !request.getSlug().isEmpty()) {
-            assistente.setSlug(request.getSlug());
+        // Garante que o slug é atualizado e único dentro da empresa
+        if (request.getSlug() != null && !request.getSlug().trim().isEmpty()) {
+            String slugNormalizado = request.getSlug().trim().replaceAll("^/+", "");
+            assistenteRepository.findBySlugAndEmpresaId(slugNormalizado, assistente.getEmpresaId())
+                    .filter(outro -> !outro.getId().equals(assistente.getId()))
+                    .ifPresent(outro -> {
+                        throw new ConflictException(
+                                "Já existe outro assistente com o slug \"" + slugNormalizado + "\" nesta empresa.");
+                    });
+            assistente.setSlug(slugNormalizado);
         }
 
         // Se enviou senha no request de atualização:
@@ -212,6 +247,22 @@ public class AssistenteService {
         if (request.getCatalogoAtivo() != null) assistente.setCatalogoAtivo(request.getCatalogoAtivo());
         if (request.getFusoHorario() != null && !request.getFusoHorario().isBlank()) {
             assistente.setFusoHorario(request.getFusoHorario());
+        }
+        if (request.getWidgetAtivo() != null) {
+            assistente.setWidgetAtivo(request.getWidgetAtivo());
+        }
+        if (request.getWhatsappMensagemTransbordo() != null) {
+            String msg = request.getWhatsappMensagemTransbordo().trim();
+            assistente.setWhatsappMensagemTransbordo(msg.isEmpty() ? null : msg);
+        }
+        if (request.getWhatsappDebounceSegundos() != null) {
+            assistente.setWhatsappDebounceSegundos(request.getWhatsappDebounceSegundos());
+        }
+        if (request.getWhatsappTransbordoTeamId() != null) {
+            String limpo = request.getWhatsappTransbordoTeamId().trim();
+            assistente.setWhatsappTransbordoTeamId(limpo.isEmpty()
+                    ? null
+                    : chatwootIntegrationService.validarIdNumerico(limpo, "Team ID", false));
         }
 
         assistente.setAtivo(request.isAtivo());
@@ -389,6 +440,14 @@ public class AssistenteService {
             assistente.setChatwootTeamId(null);
             assistente.setChatwootWebhookSecret(null);
             assistente.setChatwootAtivo(false);
+            // Se a empresa também não possui Chatwoot pronto, desliga IA Direta no WhatsApp para evitar estado inconsistente
+            boolean empresaTemChatwoot = assistente.getEmpresaId() != null
+                    && empresaRepository.findById(assistente.getEmpresaId())
+                        .map(Empresa::isChatwootPronto)
+                        .orElse(false);
+            if (!empresaTemChatwoot) {
+                assistente.setWhatsappIaDiretaAtivo(false);
+            }
             assistente.setUpdatedAt(LocalDateTime.now());
             return toDTO(assistenteRepository.save(assistente));
         }
@@ -450,6 +509,168 @@ public class AssistenteService {
         return chatwootIntegrationService.testarConexao(urlAlvo, accountAlvo, tokenAlvo);
     }
 
+    // =========================================================================
+    // Separação de Canais: Widget no Site & IA Direto no WhatsApp (Chatwoot Bot)
+    // =========================================================================
+
+    @Transactional
+    public AssistenteResponseDTO atualizarCanalWidget(UUID id,
+                                                      Boolean widgetAtivo,
+                                                      String corPrimaria,
+                                                      String corSecundaria,
+                                                      String avatarUrl,
+                                                      String mensagemBoasVindas,
+                                                      ModoIdentificacaoChat modoIdentificacao) {
+        Assistente assistente = buscarEntidadeSegura(id);
+        if (widgetAtivo != null) {
+            assistente.setWidgetAtivo(widgetAtivo);
+        }
+        if (corPrimaria != null && !corPrimaria.isBlank()) {
+            assistente.setCorPrimaria(corPrimaria.trim());
+        }
+        if (corSecundaria != null && !corSecundaria.isBlank()) {
+            assistente.setCorSecundaria(corSecundaria.trim());
+        }
+        if (avatarUrl != null) {
+            String limpo = avatarUrl.trim();
+            assistente.setAvatarUrl(limpo.isEmpty() ? null : limpo);
+        }
+        if (mensagemBoasVindas != null) {
+            assistente.setMensagemBoasVindas(mensagemBoasVindas);
+        }
+        if (modoIdentificacao != null) {
+            assistente.setModoIdentificacao(modoIdentificacao);
+        }
+        assistente.setUpdatedAt(LocalDateTime.now());
+        return toDTO(assistenteRepository.save(assistente));
+    }
+
+    @Transactional
+    public AssistenteResponseDTO atualizarCanalWhatsappDireto(UUID id,
+                                                              Boolean whatsappIaDiretaAtivo,
+                                                              String mensagemTransbordo,
+                                                              Integer debounceSegundos,
+                                                              String transbordoTeamId,
+                                                              String chatwootInboxIdOverride,
+                                                              boolean substituirAssistenteConflitante) {
+        Assistente assistente = buscarEntidadeSegura(id);
+        Empresa empresa = empresaRepository.findById(assistente.getEmpresaId())
+                .orElseThrow(() -> new ResourceNotFoundException("Empresa não encontrada."));
+
+        if (mensagemTransbordo != null) {
+            String limpo = mensagemTransbordo.trim();
+            if (limpo.length() > 500) {
+                throw new BusinessException("A mensagem de transbordo do WhatsApp deve ter no máximo 500 caracteres.");
+            }
+            assistente.setWhatsappMensagemTransbordo(limpo.isEmpty() ? null : limpo);
+        }
+
+        if (debounceSegundos != null) {
+            if (debounceSegundos < 0 || debounceSegundos > 15) {
+                throw new BusinessException("O tempo de debounce do WhatsApp deve ficar entre 0 e 15 segundos.");
+            }
+            assistente.setWhatsappDebounceSegundos(debounceSegundos);
+        }
+
+        if (transbordoTeamId != null) {
+            String limpo = transbordoTeamId.trim();
+            assistente.setWhatsappTransbordoTeamId(limpo.isEmpty()
+                    ? null
+                    : chatwootIntegrationService.validarIdNumerico(limpo, "Team ID de Transbordo", false));
+        }
+
+        if (chatwootInboxIdOverride != null) {
+            String limpo = chatwootInboxIdOverride.trim();
+            assistente.setChatwootInboxId(limpo.isEmpty()
+                    ? null
+                    : chatwootIntegrationService.validarIdNumerico(limpo, "Inbox ID", false));
+        }
+
+        boolean estadoFinalAtivo = whatsappIaDiretaAtivo != null
+                ? Boolean.TRUE.equals(whatsappIaDiretaAtivo)
+                : assistente.isWhatsappIaDiretaAtivo();
+
+        if (estadoFinalAtivo) {
+            var conexaoEfetiva = chatwootIntegrationService.resolverEmpresaEfetivaChatwoot(empresa, assistente);
+            if (conexaoEfetiva.isEmpty()) {
+                throw new BusinessException(
+                        "Conecte o Chatwoot (nas Configurações da Empresa ou neste Assistente) antes de ativar a IA Direto no WhatsApp.");
+            }
+
+            // Garante que existe secret para a URL do Agent Bot
+            if (assistente.getChatwootWebhookSecret() == null || assistente.getChatwootWebhookSecret().isBlank()) {
+                assistente.setChatwootWebhookSecret(chatwootIntegrationService.gerarWebhookSecret());
+            }
+
+            // Regra de exclusividade: 1 assistente com IA Direto no WhatsApp por Inbox ID do Chatwoot
+            validarConflitoInboxWhatsappDireto(empresa, assistente, substituirAssistenteConflitante);
+        }
+
+        if (whatsappIaDiretaAtivo != null) {
+            assistente.setWhatsappIaDiretaAtivo(estadoFinalAtivo);
+        }
+
+        assistente.setUpdatedAt(LocalDateTime.now());
+        return toDTO(assistenteRepository.save(assistente));
+    }
+
+    private void validarConflitoInboxWhatsappDireto(Empresa empresa,
+                                                    Assistente alvo,
+                                                    boolean substituirConflitante) {
+        String chaveAlvo = chatwootIntegrationService.montarChaveConexaoInbox(empresa, alvo);
+        if (chaveAlvo == null) {
+            return;
+        }
+        String[] partesAlvo = chaveAlvo.split("\\|", -1);
+        String contaAlvo = partesAlvo[0] + "|" + partesAlvo[1];
+        String inboxAlvo = partesAlvo[2];
+
+        List<Assistente> todos = assistenteRepository.findByEmpresaId(empresa.getId());
+        List<Assistente> conflitantes = new java.util.ArrayList<>();
+        for (Assistente outro : todos) {
+            if (outro == null || outro.getId() == null || outro.getId().equals(alvo.getId())) {
+                continue;
+            }
+            if (!outro.isWhatsappIaDiretaAtivo()) {
+                continue;
+            }
+            String chaveOutro = chatwootIntegrationService.montarChaveConexaoInbox(empresa, outro);
+            if (chaveOutro == null) {
+                continue;
+            }
+            String[] partesOutro = chaveOutro.split("\\|", -1);
+            String contaOutro = partesOutro[0] + "|" + partesOutro[1];
+            String inboxOutro = partesOutro[2];
+            if (!contaAlvo.equals(contaOutro)) {
+                continue;
+            }
+            boolean mesmaInbox = inboxAlvo.equals(inboxOutro) || "*".equals(inboxAlvo) || "*".equals(inboxOutro);
+            if (mesmaInbox) {
+                conflitantes.add(outro);
+            }
+        }
+
+        if (conflitantes.isEmpty()) {
+            return;
+        }
+
+        if (!substituirConflitante) {
+            Assistente primeiro = conflitantes.get(0);
+            String labelInbox = "*".equals(inboxAlvo) ? "padrão" : "#" + inboxAlvo;
+            throw new ConflictException(
+                    "Essa caixa do WhatsApp (Inbox " + labelInbox + ") já está sendo atendida pelo assistente \""
+                            + primeiro.getNome() + "\". Deseja trocar para este?");
+        }
+
+        for (Assistente c : conflitantes) {
+            c.setWhatsappIaDiretaAtivo(false);
+            c.setUpdatedAt(LocalDateTime.now());
+            assistenteRepository.save(c);
+            log.info("IA Direto no WhatsApp transferida do assistente {} para {} na Inbox {}",
+                    c.getId(), alvo.getId(), inboxAlvo);
+        }
+    }
+
     private AssistenteResponseDTO toDTO(Assistente assistente) {
         AssistenteResponseDTO dto = modelMapper.map(assistente, AssistenteResponseDTO.class);
         dto.setProtegidoPorSenha(assistente.temSenha());
@@ -463,6 +684,12 @@ public class AssistenteService {
 
         dto.setWhatsappTransbordo(assistente.getWhatsappTransbordo());
         dto.setWhatsappAtivo(assistente.isWhatsappAtivo());
+        dto.setWhatsappTransbordoAtivo(assistente.isWhatsappTransbordoAtivo());
+        dto.setWidgetAtivo(assistente.isWidgetAtivo());
+        dto.setWhatsappIaDiretaAtivo(assistente.isWhatsappIaDiretaAtivo());
+        dto.setWhatsappMensagemTransbordo(assistente.getWhatsappMensagemTransbordo());
+        dto.setWhatsappDebounceSegundos(assistente.getWhatsappDebounceSegundosEfetivo());
+        dto.setWhatsappTransbordoTeamId(assistente.getWhatsappTransbordoTeamId());
         dto.setTelegramChatId(assistente.getTelegramChatId());
         dto.setTelegramAtivo(assistente.isTelegramAtivo());
         dto.setTelegramBotConfigurado(assistente.getTelegramBotToken() != null && !assistente.getTelegramBotToken().isBlank());
@@ -473,9 +700,28 @@ public class AssistenteService {
         dto.setChatwootAtivo(assistente.isChatwootAtivo());
         dto.setChatwootTokenConfigurado(assistente.getChatwootApiToken() != null && !assistente.getChatwootApiToken().isBlank());
 
-        if (assistente.hasChatwootConfigurado() && assistente.getEmpresaId() != null) {
-            empresaRepository.findById(assistente.getEmpresaId())
-                    .ifPresent(emp -> dto.setChatwootWebhookUrl(chatwootIntegrationService.montarWebhookUrl(emp, assistente)));
+        if (assistente.getEmpresaId() != null) {
+            empresaRepository.findById(assistente.getEmpresaId()).ifPresent(emp -> {
+                if (assistente.hasChatwootConfigurado()) {
+                    dto.setChatwootWebhookUrl(chatwootIntegrationService.montarWebhookUrl(emp, assistente));
+                }
+                boolean indPronto = assistente.isChatwootPronto();
+                boolean empPronto = emp.isChatwootPronto();
+                dto.setChatwootConectadoEfetivo(indPronto || empPronto);
+                dto.setChatwootOrigemConexao(indPronto ? "ASSISTENTE" : (empPronto ? "EMPRESA" : "NENHUMA"));
+                dto.setChatwootInboxIdEfetivo(chatwootIntegrationService.resolverInboxIdEfetiva(emp, assistente));
+                dto.setChatwootTeamIdEfetivo(chatwootIntegrationService.resolverTeamIdEfetivo(emp, assistente));
+                if (indPronto || empPronto || assistente.hasChatwootConfigurado() || emp.hasChatwootConfigurado()) {
+                    dto.setChatwootAgentBotUrl(chatwootIntegrationService.montarAgentBotUrl(emp, assistente));
+                }
+            });
+        } else {
+            dto.setChatwootConectadoEfetivo(assistente.isChatwootPronto());
+            dto.setChatwootOrigemConexao(assistente.isChatwootPronto() ? "ASSISTENTE" : "NENHUMA");
+            dto.setChatwootInboxIdEfetivo(assistente.getChatwootInboxId());
+            dto.setChatwootTeamIdEfetivo(assistente.getWhatsappTransbordoTeamId() != null
+                    ? assistente.getWhatsappTransbordoTeamId()
+                    : assistente.getChatwootTeamId());
         }
         return dto;
     }
@@ -528,8 +774,12 @@ public class AssistenteService {
 
     private Assistente buscarEntidadeSegura(UUID id) {
         UUID empresaId = obterEmpresaIdContexto();
-        return assistenteRepository.findByIdAndEmpresaId(id, empresaId)
+        Assistente assistente = assistenteRepository.findByIdAndEmpresaId(id, empresaId)
                 .orElseThrow(() -> new ResourceNotFoundException("Assistente não encontrado ou não pertence à empresa."));
+        if (permissaoAcessoService != null) {
+            permissaoAcessoService.exigirAcessoAssistente(assistente.getId());
+        }
+        return assistente;
     }
 
     private UUID obterEmpresaIdContexto() {

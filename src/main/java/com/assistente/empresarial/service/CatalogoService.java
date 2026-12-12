@@ -12,6 +12,7 @@ import com.assistente.empresarial.model.CatalogoItemImagem;
 import com.assistente.empresarial.model.CatalogoItemVariacao;
 import com.assistente.empresarial.model.Empresa;
 import com.assistente.empresarial.repository.*;
+import com.assistente.empresarial.security.PermissaoAcessoService;
 import com.assistente.empresarial.security.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -1550,9 +1551,16 @@ public class CatalogoService {
     }
 
     private Assistente buscarAssistenteSeguro(UUID assistenteId, UUID empresaId) {
-        return assistenteRepository.findByIdAndEmpresaId(assistenteId, empresaId)
+        Assistente assistente = assistenteRepository.findByIdAndEmpresaId(assistenteId, empresaId)
                 .orElseThrow(() -> new ResourceNotFoundException("Assistente não encontrado ou não pertence à empresa."));
+        if (permissaoAcessoService != null) {
+            permissaoAcessoService.exigirAcessoAssistente(assistente.getId());
+        }
+        return assistente;
     }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PermissaoAcessoService permissaoAcessoService;
 
     private CatalogoItem buscarItemSeguro(UUID assistenteId, UUID itemId, UUID empresaId) {
         return itemRepository.findByIdAndEmpresaIdAndAssistenteId(itemId, empresaId, assistenteId)

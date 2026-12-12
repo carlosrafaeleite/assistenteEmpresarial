@@ -43,20 +43,20 @@ public class AssistenteController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_CONFIGURAR_ASSISTENTES')")
     public ResponseEntity<AssistenteResponseDTO> atualizar(@PathVariable UUID id, @Valid @RequestBody AssistenteRequestDTO request) {
         return ResponseEntity.ok(assistenteService.atualizar(id, request));
     }
 
     @PatchMapping("/{id}/senha")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_CONFIGURAR_ASSISTENTES')")
     public ResponseEntity<Void> alterarSenha(@PathVariable UUID id, @RequestBody AssistenteSenhaDTO request) {
         assistenteService.alterarSenha(id, request != null ? request.getSenha() : null);
         return ResponseEntity.noContent().build();
     }
 
     @PatchMapping("/{id}/identificacao")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_CONFIGURAR_ASSISTENTES')")
     public ResponseEntity<AssistenteResponseDTO> alterarModoIdentificacao(
             @PathVariable UUID id,
             @RequestBody Map<String, String> body) {
@@ -78,7 +78,7 @@ public class AssistenteController {
     // =========================================================================
 
     @PatchMapping("/{id}/whatsapp")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_CONFIGURAR_ASSISTENTES')")
     public ResponseEntity<AssistenteResponseDTO> atualizarWhatsapp(
             @PathVariable UUID id,
             @RequestBody Map<String, Object> body) {
@@ -95,7 +95,7 @@ public class AssistenteController {
     }
 
     @PatchMapping("/{id}/telegram")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_CONFIGURAR_ASSISTENTES')")
     public ResponseEntity<AssistenteResponseDTO> atualizarTelegram(
             @PathVariable UUID id,
             @RequestBody Map<String, Object> body) {
@@ -115,7 +115,7 @@ public class AssistenteController {
     }
 
     @PostMapping("/{id}/telegram/testar")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_CONFIGURAR_ASSISTENTES')")
     public ResponseEntity<Map<String, Object>> testarTelegram(
             @PathVariable UUID id,
             @RequestBody(required = false) Map<String, String> body) {
@@ -133,7 +133,7 @@ public class AssistenteController {
     }
 
     @PostMapping("/{id}/telegram/detectar-chats")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_CONFIGURAR_ASSISTENTES')")
     public ResponseEntity<Map<String, Object>> detectarChatsTelegram(
             @PathVariable UUID id,
             @RequestBody(required = false) Map<String, String> body) {
@@ -148,7 +148,7 @@ public class AssistenteController {
     }
 
     @PatchMapping("/{id}/chatwoot")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_CONFIGURAR_ASSISTENTES')")
     public ResponseEntity<AssistenteResponseDTO> atualizarChatwoot(
             @PathVariable UUID id,
             @RequestBody Map<String, Object> body) {
@@ -174,7 +174,7 @@ public class AssistenteController {
     }
 
     @PostMapping("/{id}/chatwoot/testar")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_CONFIGURAR_ASSISTENTES')")
     public ResponseEntity<Map<String, Object>> testarChatwoot(
             @PathVariable UUID id,
             @RequestBody(required = false) Map<String, String> body) {
@@ -192,5 +192,65 @@ public class AssistenteController {
                         ? "✅ Conexão com o Chatwoot validada! " + resultado.detalhe()
                         : "Não foi possível conectar ao Chatwoot: " + resultado.detalhe()
         ));
+    }
+
+    // =========================================================================
+    // Canais Independentes do Assistente: Widget no Site & IA Direto no WhatsApp
+    // =========================================================================
+
+    @PatchMapping("/{id}/canais/widget")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_CONFIGURAR_ASSISTENTES')")
+    public ResponseEntity<AssistenteResponseDTO> atualizarCanalWidget(
+            @PathVariable UUID id,
+            @RequestBody Map<String, Object> body) {
+        Boolean widgetAtivo = null;
+        if (body != null && body.containsKey("widgetAtivo") && body.get("widgetAtivo") != null) {
+            Object raw = body.get("widgetAtivo");
+            widgetAtivo = raw instanceof Boolean ? (Boolean) raw : Boolean.parseBoolean(String.valueOf(raw));
+        }
+        String corPrimaria = body != null && body.get("corPrimaria") != null ? String.valueOf(body.get("corPrimaria")) : null;
+        String corSecundaria = body != null && body.get("corSecundaria") != null ? String.valueOf(body.get("corSecundaria")) : null;
+        String avatarUrl = body != null && body.containsKey("avatarUrl")
+                ? (body.get("avatarUrl") != null ? String.valueOf(body.get("avatarUrl")) : "")
+                : null;
+        String mensagemBoasVindas = body != null && body.containsKey("mensagemBoasVindas")
+                ? (body.get("mensagemBoasVindas") != null ? String.valueOf(body.get("mensagemBoasVindas")) : "")
+                : null;
+        ModoIdentificacaoChat modo = null;
+        if (body != null && body.get("modoIdentificacao") != null) {
+            modo = ModoIdentificacaoChat.fromString(String.valueOf(body.get("modoIdentificacao")));
+        }
+        return ResponseEntity.ok(assistenteService.atualizarCanalWidget(
+                id, widgetAtivo, corPrimaria, corSecundaria, avatarUrl, mensagemBoasVindas, modo));
+    }
+
+    @PatchMapping("/{id}/canais/whatsapp-direto")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_CONFIGURAR_ASSISTENTES')")
+    public ResponseEntity<AssistenteResponseDTO> atualizarCanalWhatsappDireto(
+            @PathVariable UUID id,
+            @RequestBody Map<String, Object> body) {
+        Boolean ativo = null;
+        if (body != null && body.containsKey("whatsappIaDiretaAtivo") && body.get("whatsappIaDiretaAtivo") != null) {
+            Object raw = body.get("whatsappIaDiretaAtivo");
+            ativo = raw instanceof Boolean ? (Boolean) raw : Boolean.parseBoolean(String.valueOf(raw));
+        }
+        String mensagemTransbordo = body != null && body.containsKey("whatsappMensagemTransbordo")
+                ? (body.get("whatsappMensagemTransbordo") != null ? String.valueOf(body.get("whatsappMensagemTransbordo")) : "")
+                : null;
+        Integer debounceSegundos = null;
+        if (body != null && body.containsKey("whatsappDebounceSegundos") && body.get("whatsappDebounceSegundos") != null) {
+            Object raw = body.get("whatsappDebounceSegundos");
+            debounceSegundos = raw instanceof Number ? ((Number) raw).intValue() : Integer.parseInt(String.valueOf(raw).trim());
+        }
+        String transbordoTeamId = body != null && body.containsKey("whatsappTransbordoTeamId")
+                ? (body.get("whatsappTransbordoTeamId") != null ? String.valueOf(body.get("whatsappTransbordoTeamId")) : "")
+                : null;
+        String chatwootInboxId = body != null && body.containsKey("chatwootInboxId")
+                ? (body.get("chatwootInboxId") != null ? String.valueOf(body.get("chatwootInboxId")) : "")
+                : null;
+        boolean substituir = body != null && Boolean.TRUE.equals(body.get("substituirAssistenteConflitante"));
+
+        return ResponseEntity.ok(assistenteService.atualizarCanalWhatsappDireto(
+                id, ativo, mensagemTransbordo, debounceSegundos, transbordoTeamId, chatwootInboxId, substituir));
     }
 }

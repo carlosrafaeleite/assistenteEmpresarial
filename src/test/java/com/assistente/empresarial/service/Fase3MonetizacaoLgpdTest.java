@@ -226,4 +226,83 @@ class Fase3MonetizacaoLgpdTest {
         verify(embeddingStore).removeAll(any(Filter.class));
         verify(promptCacheService).invalidate(empresaId, null);
     }
+
+    @Test
+    @DisplayName("[Controle de Vencimento] Deve bloquear renovação gratuita, alertar 5 dias antes e somar +30 dias na renovação paga antecipada")
+    void deveTravarRenovacaoGratuitaEAvisar5DiasAntesDoVencimento() {
+        // 1. Plano vencido NÃO pode renovar gratuitamente
+        Empresa vencida = new Empresa();
+        vencida.setPlano(PlanoEmpresa.EMPRESARIAL);
+        vencida.setInteracoesDisponiveis(50L);
+        vencida.setCicloRenovaEm(LocalDateTime.now().minusHours(2));
+
+        assertFalse(vencida.verificarERenovarCicloSeVencido(), "Não deve renovar ciclo gratuitamente");
+        assertEquals(50L, vencida.getInteracoesDisponiveis(), "Saldo não deve ser recarregado sem pagamento");
+        assertTrue(vencida.isPlanoVencido());
+        assertFalse(vencida.isAvisoVencimentoProximo());
+        assertEquals("VENCIDO", vencida.getStatusVencimento());
+        assertEquals(0L, vencida.calcularDiasParaVencimento());
+
+        // 2. Plano vencendo em 4 dias deve disparar alerta preventivo (janela de 5 dias)
+        Empresa vencendo = new Empresa();
+        vencendo.setPlano(PlanoEmpresa.PROFISSIONAL);
+        vencendo.setCicloRenovaEm(LocalDateTime.now().plusDays(4));
+
+        assertFalse(vencendo.isPlanoVencido());
+        assertTrue(vencendo.isAvisoVencimentoProximo());
+        assertEquals("VENCENDO", vencendo.getStatusVencimento());
+        assertTrue(vencendo.calcularDiasParaVencimento() <= 5L && vencendo.calcularDiasParaVencimento() >= 1L);
+
+        // 3. Plano com 15 dias restantes deve ficar ATIVO sem aviso
+        Empresa ativa = new Empresa();
+        ativa.setPlano(PlanoEmpresa.START);
+        ativa.setCicloRenovaEm(LocalDateTime.now().plusDays(15));
+
+        assertFalse(ativa.isPlanoVencido());
+        assertFalse(ativa.isAvisoVencimentoProximo());
+        assertEquals("ATIVO", ativa.getStatusVencimento());
+
+        // 4. Renovação paga antecipada via Mercado Pago deve somar +30 dias ao vencimento atual (sem perder os dias restantes)
+        UUID empresaId = UUID.randomUUID();
+        TenantContext.setTenantId(empresaId);
+        LocalDateTime vencimentoAtual = LocalDateTime.now().plusDays(4);
+        vencendo.setId(empresaId);
+        vencendo.setNome("Clínica Renovação");
+        vencendo.setEmail("financeiro@clinica.com");
+        vencendo.setInteracoesDisponiveis(200L);
+        vencendo.setCicloRenovaEm(vencimentoAtual);
+
+        MercadoPagoBillingService billing = new MercadoPagoBillingService(
+                empresaRepository, pedidoRepository, creditoTransacaoRepository, mpGateway);
+        ReflectionTestUtils.setField(billing, "accessToken", "APP_USR-valid-token-prod");
+        ReflectionTestUtils.setField(billing, "webhookSecret", "segredo-webhook-mp-2026");
+
+        PedidoPagamento pedido = new PedidoPagamento();
+        pedido.setId(UUID.randomUUID());
+        pedido.setEmpresaId(empresaId);
+        pedido.setCodigoPacote("PLANO_PROFISSIONAL");
+        pedido.setTipo(TipoPedidoPagamento.UPGRADE_PLANO);
+        pedido.setPlanoAlvo(PlanoEmpresa.PROFISSIONAL);
+        pedido.setTokensCreditados(3_000L);
+        pedido.setReferenciaExterna("REF-RENOVACAO-1");
+        pedido.setStatus(StatusPedidoPagamento.PENDENTE);
+
+        String paymentId = "555666777";
+        String reqId = "req-renov-1";
+        String ts = "1700000100";
+        String manifest = "id:" + paymentId + ";request-id:" + reqId + ";ts:" + ts + ";";
+        String sig = "ts=" + ts + ",v1=" + MercadoPagoBillingService.hmacSha256Hex(manifest, "segredo-webhook-mp-2026");
+
+        when(pedidoRepository.findByMercadoPagoPaymentId(paymentId)).thenReturn(Optional.empty());
+        when(mpGateway.consultarPagamento(paymentId, "APP_USR-valid-token-prod"))
+                .thenReturn(new MercadoPagoBillingService.PaymentStatusSnapshot(paymentId, "approved", "REF-RENOVACAO-1"));
+        when(pedidoRepository.findByReferenciaExterna("REF-RENOVACAO-1")).thenReturn(Optional.of(pedido));
+        when(empresaRepository.findById(empresaId)).thenReturn(Optional.of(vencendo));
+
+        billing.processarNotificacaoPagamento(paymentId, sig, reqId);
+        assertEquals(vencimentoAtual.plusDays(30), vencendo.getCicloRenovaEm(),
+                "Renovação antecipada deve somar +30 dias sobre o vencimento atual");
+        assertFalse(vencendo.isPlanoVencido());
+        assertFalse(vencendo.isAvisoVencimentoProximo());
+    }
 }

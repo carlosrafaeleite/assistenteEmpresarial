@@ -46,7 +46,7 @@ public class AgendaAssistenteController {
     // =========================================================================
 
     @PatchMapping("/agenda/status")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_GERENCIAR_AGENDA')")
     public ResponseEntity<AssistenteResponseDTO> atualizarStatusAgenda(
             @PathVariable UUID assistenteId,
             @RequestBody Map<String, Object> body) {
@@ -61,13 +61,13 @@ public class AgendaAssistenteController {
     }
 
     @DeleteMapping("/agenda/google")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_GERENCIAR_AGENDA')")
     public ResponseEntity<AssistenteResponseDTO> desconectarGoogle(@PathVariable UUID assistenteId) {
         return ResponseEntity.ok(assistenteService.desconectarGoogleAgenda(assistenteId));
     }
 
     @GetMapping("/google-calendars")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_GERENCIAR_AGENDA')")
     public ResponseEntity<List<GoogleCalendarItemDTO>> listarGoogleCalendars(@PathVariable UUID assistenteId) {
         Assistente assistente = assistenteService.buscarEntidadePorIdSeguro(assistenteId);
         return ResponseEntity.ok(googleCalendarService.listarCalendarios(assistente));
@@ -90,7 +90,7 @@ public class AgendaAssistenteController {
     }
 
     @PostMapping("/profissionais")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_GERENCIAR_AGENDA')")
     public ResponseEntity<ProfissionalAgendaResponseDTO> criarProfissional(
             @PathVariable UUID assistenteId,
             @Valid @RequestBody ProfissionalAgendaRequestDTO request) {
@@ -99,7 +99,7 @@ public class AgendaAssistenteController {
     }
 
     @PutMapping("/profissionais/{profissionalId}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_GERENCIAR_AGENDA')")
     public ResponseEntity<ProfissionalAgendaResponseDTO> atualizarProfissional(
             @PathVariable UUID assistenteId,
             @PathVariable UUID profissionalId,
@@ -108,7 +108,7 @@ public class AgendaAssistenteController {
     }
 
     @PostMapping("/profissionais/{profissionalId}/criar-agenda-google")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_GERENCIAR_AGENDA')")
     public ResponseEntity<ProfissionalAgendaResponseDTO> criarAgendaGoogleDedicada(
             @PathVariable UUID assistenteId,
             @PathVariable UUID profissionalId) {
@@ -116,7 +116,7 @@ public class AgendaAssistenteController {
     }
 
     @DeleteMapping("/profissionais/{profissionalId}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_GERENCIAR_AGENDA')")
     public ResponseEntity<Void> excluirProfissional(
             @PathVariable UUID assistenteId,
             @PathVariable UUID profissionalId) {
@@ -150,7 +150,7 @@ public class AgendaAssistenteController {
     }
 
     @PostMapping("/agendamentos")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_GERENCIAR_AGENDA')")
     public ResponseEntity<AgendamentoResponseDTO> criarAgendamento(
             @PathVariable UUID assistenteId,
             @Valid @RequestBody AgendamentoRequestDTO request) {
@@ -159,7 +159,7 @@ public class AgendaAssistenteController {
     }
 
     @PatchMapping("/agendamentos/{agendamentoId}/reagendar")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_GERENCIAR_AGENDA')")
     public ResponseEntity<AgendamentoResponseDTO> reagendar(
             @PathVariable UUID assistenteId,
             @PathVariable UUID agendamentoId,
@@ -170,7 +170,7 @@ public class AgendaAssistenteController {
     }
 
     @PatchMapping("/agendamentos/{agendamentoId}/cancelar")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_GERENCIAR_AGENDA')")
     public ResponseEntity<AgendamentoResponseDTO> cancelar(
             @PathVariable UUID assistenteId,
             @PathVariable UUID agendamentoId,

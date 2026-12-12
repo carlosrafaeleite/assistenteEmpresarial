@@ -14,6 +14,7 @@ import com.assistente.empresarial.repository.AgendamentoAuditoriaRepository;
 import com.assistente.empresarial.repository.AgendamentoRepository;
 import com.assistente.empresarial.repository.AssistenteRepository;
 import com.assistente.empresarial.repository.ProfissionalAgendaRepository;
+import com.assistente.empresarial.security.PermissaoAcessoService;
 import com.assistente.empresarial.security.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -848,9 +849,16 @@ public class AgendamentoService {
     }
 
     private Assistente buscarAssistenteSeguro(UUID assistenteId, UUID empresaId) {
-        return assistenteRepository.findByIdAndEmpresaId(assistenteId, empresaId)
+        Assistente assistente = assistenteRepository.findByIdAndEmpresaId(assistenteId, empresaId)
                 .orElseThrow(() -> new ResourceNotFoundException("Assistente não encontrado ou não pertence à empresa."));
+        if (permissaoAcessoService != null) {
+            permissaoAcessoService.exigirAcessoAssistente(assistente.getId());
+        }
+        return assistente;
     }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PermissaoAcessoService permissaoAcessoService;
 
     private ProfissionalAgenda buscarProfissionalSeguro(UUID assistenteId, UUID profissionalId, UUID empresaId) {
         return profissionalRepository.findByIdAndEmpresaIdAndAssistenteId(profissionalId, empresaId, assistenteId)

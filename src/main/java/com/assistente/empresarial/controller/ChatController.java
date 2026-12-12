@@ -18,6 +18,7 @@ import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -79,28 +80,33 @@ public class ChatController {
 
     @PostMapping("/structured/lead")
     public ResponseEntity<LeadQualificadoDTO> extrairLead(@RequestBody Map<String, String> payload) {
-        String texto = payload.getOrDefault("texto", "");
+        saasOwnerAuthorizationService.assertCurrentUserIsSaasOwner();
+        String texto = payload != null ? payload.getOrDefault("texto", "") : "";
         return ResponseEntity.ok(structuredOutputService.qualificarLead(texto));
     }
 
     @PostMapping("/structured/sentimento")
     public ResponseEntity<AnaliseSentimentoDTO> analisarSentimento(@RequestBody Map<String, String> payload) {
-        String texto = payload.getOrDefault("texto", "");
+        saasOwnerAuthorizationService.assertCurrentUserIsSaasOwner();
+        String texto = payload != null ? payload.getOrDefault("texto", "") : "";
         return ResponseEntity.ok(structuredOutputService.analisarSentimento(texto));
     }
 
     @PostMapping("/structured/ticket")
     public ResponseEntity<TicketSuporteDTO> classificarTicket(@RequestBody Map<String, String> payload) {
-        String texto = payload.getOrDefault("texto", "");
+        saasOwnerAuthorizationService.assertCurrentUserIsSaasOwner();
+        String texto = payload != null ? payload.getOrDefault("texto", "") : "";
         return ResponseEntity.ok(structuredOutputService.classificarTicket(texto));
     }
 
     @GetMapping("/conversas")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_ATENDIMENTO_HUMANO')")
     public ResponseEntity<List<Conversa>> listarConversas() {
         return ResponseEntity.ok(chatService.listarConversasEmpresa());
     }
 
     @GetMapping("/conversas/{id}/mensagens")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_ATENDIMENTO_HUMANO')")
     public ResponseEntity<List<Mensagem>> listarMensagens(@PathVariable UUID id) {
         return ResponseEntity.ok(chatService.listarMensagensConversa(id));
     }
@@ -110,21 +116,25 @@ public class ChatController {
     // =========================================================================
 
     @GetMapping(value = "/transbordo/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_ATENDIMENTO_HUMANO')")
     public SseEmitter streamTransbordoPainel() {
         return chatService.conectarPainelTransbordoEmpresa();
     }
 
     @GetMapping("/transbordo/fila")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_ATENDIMENTO_HUMANO')")
     public ResponseEntity<List<Conversa>> listarFilaTransbordo() {
         return ResponseEntity.ok(chatService.listarFilaTransbordoHumano());
     }
 
     @PostMapping("/conversas/{id}/assumir")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_ATENDIMENTO_HUMANO')")
     public ResponseEntity<Conversa> assumirAtendimentoHumano(@PathVariable UUID id) {
         return ResponseEntity.ok(chatService.assumirAtendimentoHumano(id));
     }
 
     @PostMapping("/conversas/{id}/responder-humano")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_ATENDIMENTO_HUMANO')")
     public ResponseEntity<Mensagem> responderAtendenteHumano(
             @PathVariable UUID id,
             @RequestBody Map<String, String> payload) {
@@ -133,6 +143,7 @@ public class ChatController {
     }
 
     @PostMapping("/conversas/{id}/encerrar-humano")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('PERM_ATENDIMENTO_HUMANO')")
     public ResponseEntity<Conversa> encerrarAtendimentoHumano(
             @PathVariable UUID id,
             @RequestParam(defaultValue = "false") boolean devolverParaBot) {

@@ -4,6 +4,8 @@ import com.assistente.empresarial.enuns.PlanoEmpresa;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 public class EmpresaResponseDTO {
@@ -23,6 +25,11 @@ public class EmpresaResponseDTO {
 	private long interacoesConsumidasTotal;
 	private long limiteInteracoesMensal;
 	private LocalDateTime cicloRenovaEm;
+	private boolean planoVencido;
+	private boolean avisoVencimentoProximo;
+	private Long diasParaVencimento;
+	private String statusVencimento;
+	private String mensagemVencimento;
 	private int limiteAssistentes;
 	private long creditosTokens;
 	private long tokensConsumidos;
@@ -43,6 +50,12 @@ public class EmpresaResponseDTO {
 	private String chatwootWebhookSecret;
 	private String chatwootWebhookUrl;
 	private boolean saasOwner;
+	private String usuarioPerfil;
+	private String usuarioNome;
+	private String usuarioEmail;
+	private List<String> permissoes = new ArrayList<>();
+	private boolean acessoTodosAssistentes = true;
+	private List<UUID> assistentesPermitidos = new ArrayList<>();
 
 	public UUID getId() {
 		return id;
@@ -330,5 +343,93 @@ public class EmpresaResponseDTO {
 
 	public void setLimiteAssistentes(int limiteAssistentes) {
 		this.limiteAssistentes = limiteAssistentes;
+	}
+
+	public boolean isPlanoVencido() {
+		return planoVencido;
+	}
+
+	public void setPlanoVencido(boolean planoVencido) {
+		this.planoVencido = planoVencido;
+	}
+
+	public boolean isAvisoVencimentoProximo() {
+		return avisoVencimentoProximo;
+	}
+
+	public void setAvisoVencimentoProximo(boolean avisoVencimentoProximo) {
+		this.avisoVencimentoProximo = avisoVencimentoProximo;
+	}
+
+	public Long getDiasParaVencimento() {
+		return diasParaVencimento;
+	}
+
+	public void setDiasParaVencimento(Long diasParaVencimento) {
+		this.diasParaVencimento = diasParaVencimento;
+	}
+
+	public String getStatusVencimento() {
+		return statusVencimento;
+	}
+
+	public void setStatusVencimento(String statusVencimento) {
+		this.statusVencimento = statusVencimento;
+	}
+
+	public String getMensagemVencimento() {
+		return mensagemVencimento;
+	}
+
+	public void setMensagemVencimento(String mensagemVencimento) {
+		this.mensagemVencimento = mensagemVencimento;
+	}
+
+	public String getUsuarioPerfil() {
+		return usuarioPerfil;
+	}
+
+	public void setUsuarioPerfil(String usuarioPerfil) {
+		this.usuarioPerfil = usuarioPerfil;
+	}
+
+	public String getUsuarioNome() {
+		return usuarioNome;
+	}
+
+	public void setUsuarioNome(String usuarioNome) {
+		this.usuarioNome = usuarioNome;
+	}
+
+	public String getUsuarioEmail() {
+		return usuarioEmail;
+	}
+
+	public void setUsuarioEmail(String usuarioEmail) {
+		this.usuarioEmail = usuarioEmail;
+	}
+
+	public List<String> getPermissoes() {
+		return permissoes;
+	}
+
+	public void setPermissoes(List<String> permissoes) {
+		this.permissoes = permissoes != null ? permissoes : new ArrayList<>();
+	}
+
+	public boolean isAcessoTodosAssistentes() {
+		return acessoTodosAssistentes;
+	}
+
+	public void setAcessoTodosAssistentes(boolean acessoTodosAssistentes) {
+		this.acessoTodosAssistentes = acessoTodosAssistentes;
+	}
+
+	public List<UUID> getAssistentesPermitidos() {
+		return assistentesPermitidos;
+	}
+
+	public void setAssistentesPermitidos(List<UUID> assistentesPermitidos) {
+		this.assistentesPermitidos = assistentesPermitidos != null ? assistentesPermitidos : new ArrayList<>();
 	}
 }

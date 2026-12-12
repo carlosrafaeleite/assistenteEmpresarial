@@ -35,4 +35,6 @@ public interface ConversaRepository extends JpaRepository<Conversa, UUID> {
     List<Conversa> findByEmpresaIdAndUpdatedAtBefore(UUID empresaId, LocalDateTime limite);
 
     Optional<Conversa> findByEmpresaIdAndChatwootConversationId(UUID empresaId, Long chatwootConversationId);
+
+    Optional<Conversa> findFirstByEmpresaIdAndChatwootConversationIdOrderByUpdatedAtDesc(UUID empresaId, Long chatwootConversationId);
 }
